@@ -232,14 +232,13 @@ export function useJobBoard(portalUrl: string) {
         const done = await follow(key, accepted.id);
         resultId = (done.result_id as string | null | undefined) ?? null;
         const findings =
-          (done.findings as { rule_id: string; severity: string }[] | undefined) ?? [];
+          (done.findings as { rule_id: string; severity: string; message: string }[] | undefined) ??
+          [];
         const blocking = findings.find(
           (f) => f.severity === "error" && BLOCKING_RULES.has(f.rule_id),
         );
         if (blocking) {
-          throw new Error(
-            `Held back: ${blocking.rule_id.toLowerCase().replace("_", " ")}. Fix it in the portal before sending.`,
-          );
+          throw new Error(`Held back: ${blocking.message}. Fix it in the portal before sending.`);
         }
       }
       if (!resultId) throw new Error("The run finished without a resume.");

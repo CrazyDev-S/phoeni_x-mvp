@@ -39,6 +39,8 @@ export interface JobFilter {
   /** Drop postings that only accept applicants from other countries. */
   open_to_country: string;
   hide_hidden: boolean;
+  /** Only postings this user has not opened yet. */
+  unread_only: boolean;
   sort: SortField;
 }
 
@@ -60,6 +62,7 @@ export const EMPTY_FILTER: JobFilter = {
   proposals_max: null,
   open_to_country: "",
   hide_hidden: true,
+  unread_only: false,
   sort: "recency",
 };
 
@@ -169,6 +172,8 @@ export interface JobCard {
   last_seen_at: string;
   focused_at: string | null;
   hidden_at: string | null;
+  /** Null while this user has not opened it; each teammate has their own. */
+  read_at: string | null;
   track_stage: TrackStage | null;
   proposal_count: number;
   /** As Upwork words it: "10 to 15". */
@@ -237,6 +242,37 @@ export interface JobDetail extends JobCard {
   detail_captured_at: string | null;
   screening_questions: string[];
   activity: Partial<JobActivity>;
+  /** Whose extension posted it to the shared list first. */
+  posted_by: { name: string; you: boolean } | null;
+  /** Deleted from the shared list for everyone; still reachable from a track or a proposal. */
+  deleted_at: string | null;
+  deleted_by: { name: string; you: boolean } | null;
+  /** Live products that match the posting, last found by anyone; null until someone looks. */
+  portfolio: JobPortfolio | null;
+  /** A search for it on the server's worker, running now (anyone's) or this user's that failed. */
+  portfolio_search: PortfolioSearch | null;
+}
+
+/** A live product like the posting's: another company's, cited as an example, never as the freelancer's work. */
+export interface PortfolioLink {
+  url: string;
+  name: string;
+}
+
+export interface JobPortfolio {
+  /** What every link shows: the work the posting asks for. Empty on lists found before it was asked. */
+  match: string;
+  kind: "mobile" | "web";
+  links: PortfolioLink[];
+  found_at: string;
+  found_by: { name: string; you: boolean } | null;
+}
+
+export interface PortfolioSearch {
+  started_at: string;
+  by: { name: string; you: boolean } | null;
+  running: boolean;
+  error: string | null;
 }
 
 export interface Page<T> {
@@ -244,6 +280,40 @@ export interface Page<T> {
   total: number;
   limit: number;
   offset: number;
+}
+
+/** A page of the shared list, and how many of everything it matches this user has not opened. */
+export interface JobPage extends Page<JobCard> {
+  unread: number;
+}
+
+/**
+ * Change one posting everywhere it is cached - every list page and its own
+ * detail - before the server answers, so a click lands at once. `null`
+ * removes it from the lists. Unread counts follow a read change.
+ */
+export function patchJob(queryClient: QueryClient, id: string, patch: Partial<JobCard> | null) {
+  queryClient.setQueriesData<Page<JobCard> & { unread?: number }>({ queryKey: ["freelancing", "jobs"] }, (page) => {
+    if (!page || !Array.isArray(page.items)) return page;
+    const before = page.items.find((job) => job.id === id);
+    if (!before) return page;
+    if (patch === null) {
+      return {
+        ...page,
+        items: page.items.filter((job) => job.id !== id),
+        total: page.total - 1,
+        ...(page.unread != null && !before.read_at ? { unread: page.unread - 1 } : {}),
+      };
+    }
+    const after = { ...before, ...patch };
+    const turned = Number(!before.read_at) - Number(!after.read_at);
+    return {
+      ...page,
+      items: page.items.map((job) => (job.id === id ? after : job)),
+      ...(page.unread != null && turned ? { unread: page.unread - turned } : {}),
+    };
+  });
+  if (patch) queryClient.setQueryData<JobDetail>(["freelancing", "job", id], (job) => job && { ...job, ...patch });
 }
 
 // --- Profile, proposals, tracking -----------------------------------------------------
@@ -260,6 +330,26 @@ export interface SpecializedProfile {
   overview: string | null;
 }
 
+/** One role in the profile's employment history, as Upwork lists it. */
+export interface WorkEntry {
+  company: string;
+  role: string;
+  location: string;
+  /** "Month YYYY – Month YYYY", or "– Present". */
+  duration: string;
+  /** Full-time, Contract or Freelance; empty when not known. */
+  employment_type: string;
+  description: string;
+}
+
+export interface EducationEntry {
+  school: string;
+  degree: string;
+  field: string;
+  /** "YYYY – YYYY". */
+  duration: string;
+}
+
 export interface FreelancerProfile {
   id: string;
   name: string;
@@ -270,6 +360,8 @@ export interface FreelancerProfile {
   skills: string[];
   portfolio: PortfolioItem[];
   specialized_profiles: SpecializedProfile[];
+  work_history: WorkEntry[];
+  education: EducationEntry[];
   upwork_profile_url: string | null;
   raw_profile_markdown: string | null;
   /** The latest saved version's number (lib/profile-writer.ts); null until first saved. */
@@ -279,6 +371,9 @@ export interface FreelancerProfile {
 }
 
 export type ProposalStatus = "draft" | "ready" | "submitted" | "archived";
+
+/** What the writer writes for a posting: Upwork's cover letter, or an email to the client. */
+export type ProposalKind = "proposal" | "email";
 
 export interface JobBrief {
   id: string;
@@ -304,12 +399,16 @@ export interface ProposalAnswer {
 export interface Proposal {
   id: string;
   job_id: string;
+  kind: ProposalKind;
   profile_id: string | null;
   status: ProposalStatus;
   bid_type: JobType | null;
   bid_amount: number | null;
   bid_currency: string | null;
   connects_estimate: number | null;
+  /** An email's subject line; empty for a cover letter. */
+  subject: string;
+  /** The cover letter, or the email's body. */
   cover_letter_markdown: string;
   answers: ProposalAnswer[];
   engine_version: string | null;
@@ -434,6 +533,11 @@ export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, { label: string; tone
 
 // --- helpers ----------------------------------------------------------------------------
 
+/** Upwork's proposal form for a posting, from its 21-digit id alone. */
+export function applyUrl(upworkId: string): string {
+  return `https://www.upwork.com/nx/proposals/job/~${upworkId}/apply/`;
+}
+
 /** "$40–$70/hr", "$1,500 fixed", or "Budget not set". */
 export function formatBudget(job: {
   job_type: JobType | null;
@@ -491,7 +595,7 @@ export function invalidateFreelancing(queryClient: QueryClient) {
 }
 
 /** "template-v0" -> a sentence about where the draft came from. */
-export function describeEngine(version: string | null): string {
+export function describeEngine(version: string | null, kind: ProposalKind = "proposal"): string {
   if (!version || version === "pending") return "Not drafted yet";
   if (version === "manual") return "Written by hand";
   const edited = version.endsWith("+edited");
@@ -499,7 +603,9 @@ export function describeEngine(version: string | null): string {
   const source = base.startsWith("template")
     ? "Template draft"
     : base.startsWith("prompt")
-      ? "Proposal writer"
+      ? kind === "email"
+        ? "Email writer"
+        : "Proposal writer"
       : base;
   return edited ? `${source}, edited by hand` : source;
 }

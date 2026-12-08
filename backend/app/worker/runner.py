@@ -18,6 +18,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.timezone import app_today, utc_now
 from app.db.session import SessionLocal
+from app.freelancing.services.jobs import retire_stale
 from app.llm.factory import get_provider
 from app.llm.prompts import FULL_UPGRADE_INSTRUCTIONS, IMPORT_SYSTEM, PREP_SYSTEM
 from app.llm.provider import LLMError
@@ -58,6 +59,7 @@ from app.services.generation import (
 
 log = logging.getLogger("worker")
 POLL_SECONDS = 1.0
+SWEEP_SECONDS = 3600
 # A job that has emitted nothing for this long is presumed abandoned. The
 # slowest healthy gap is one model turn, well under a minute on the heavy
 # tier, so this leaves generous headroom.
@@ -169,6 +171,11 @@ async def _process(session, generation: Generation) -> None:
         from app.freelancing.profile_writer import run_profile_generation
 
         await run_profile_generation(session, generation)
+        return
+    if generation.kind is GenerationKind.PORTFOLIO:
+        from app.freelancing.portfolio import run_portfolio_generation
+
+        await run_portfolio_generation(session, generation)
         return
 
     settings = await session.get(UserSettings, generation.user_id)
@@ -578,12 +585,26 @@ async def worker_loop(stop: asyncio.Event) -> None:
                 await asyncio.wait_for(stop.wait(), timeout=POLL_SECONDS)
 
 
+async def sweep_loop(stop: asyncio.Event) -> None:
+    """Hourly housekeeping beside the queue: stale Upwork postings leave the shared list."""
+    while not stop.is_set():
+        try:
+            async with SessionLocal() as session:
+                if retired := await retire_stale(session):
+                    log.info("retired %d stale upwork jobs", retired)
+                await session.commit()
+        except Exception:
+            log.exception("sweep error")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=SWEEP_SECONDS)
+
+
 async def run_workers(stop: asyncio.Event, count: int) -> None:
-    """Several loops over the one queue.
+    """Several loops over the one queue, and the hourly sweep.
 
     SKIP LOCKED in claim_next keeps two loops from taking the same job.
     """
-    await asyncio.gather(*(worker_loop(stop) for _ in range(count)))
+    await asyncio.gather(*(worker_loop(stop) for _ in range(count)), sweep_loop(stop))
 
 
 if __name__ == "__main__":  # pragma: no cover

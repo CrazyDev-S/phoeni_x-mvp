@@ -194,3 +194,65 @@ export function toggleStyle(text: string, id: StyleId): string {
 }
 
 export const isLine = (id: StyleId) => id in LINES;
+
+// --- rich copy -------------------------------------------------------------------
+
+/** Which letter style each styled character wears. */
+const STYLE_OF = new Map<string, StyleId>();
+for (const [id, map] of Object.entries(LETTERS) as [StyleId, Map<string, string>][])
+  for (const styled of map.values()) if (!STYLE_OF.has(styled)) STYLE_OF.set(styled, id);
+
+/** The styles a mail app can show as real formatting. */
+const TAGS: Partial<Record<StyleId, [string, string]>> = {
+  bold: ["<b>", "</b>"],
+  serifBold: ["<b>", "</b>"],
+  italic: ["<i>", "</i>"],
+  serifItalic: ["<i>", "</i>"],
+  boldItalic: ["<b><i>", "</i></b>"],
+  serifBoldItalic: ["<b><i>", "</i></b>"],
+};
+
+const WORD = /[\p{L}\p{N}]/u;
+const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/**
+ * The text as HTML for a rich editor such as Gmail or Outlook. Bold and italic
+ * letters become real <b> and <i> around plain letters, which mail apps show
+ * properly and spam filters and screen readers read as words; other styles
+ * stay as their characters. Spaces and punctuation inside a run stay in it.
+ */
+export function toHtml(text: string): string {
+  let html = "";
+  let open: StyleId | null = null;
+  let gap = "";
+  for (const c of text) {
+    if (c !== "\n" && !WORD.test(c)) {
+      if (open) gap += c;
+      else html += escape(c);
+      continue;
+    }
+    const id = STYLE_OF.get(c);
+    const style = id && TAGS[id] ? id : null;
+    if (style !== open) {
+      if (open) html += TAGS[open]![1];
+      html += escape(gap);
+      if (style) html += TAGS[style]![0];
+      open = style;
+    } else html += escape(gap);
+    gap = "";
+    html += c === "\n" ? "<br>" : escape(style ? plainChar(c) : c);
+  }
+  if (open) html += TAGS[open]![1];
+  return html + escape(gap);
+}
+
+/** Copy styled text: rich editors paste real bold, plain-text boxes keep the Unicode look. */
+export async function copyStyled(text: string): Promise<void> {
+  if (typeof ClipboardItem === "undefined" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
+  await navigator.clipboard.write([
+    new ClipboardItem({
+      "text/plain": new Blob([text], { type: "text/plain" }),
+      "text/html": new Blob([toHtml(text)], { type: "text/html" }),
+    }),
+  ]);
+}

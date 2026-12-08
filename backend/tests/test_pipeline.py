@@ -548,28 +548,47 @@ async def test_research_off_means_no_search_tool_and_no_unsatisfiable_gate(
     assert result.needs_review is False
 
 
+CONSTRUCTED_LEDGER = """{"mode":"constructed","total_years":9,"dossiers":[
+{"employer":"Veeva Systems","office":"Pleasanton"},
+{"employer":"Accenture","office":"Bangkok"},
+{"employer":"KASIKORN Business-Technology Group (KBTG)","office":"Bangkok"}]}"""
+
+# One reply per call, each about the one employer it was asked. The first
+# echoes its name wrongly, as a real reply did: the answer is still Veeva's.
+CONSTRUCTED_RESEARCH = [
+    """{"employers":[{"employer":"Veeva Systems · Pleasanton, California (HQ)",
+"sources":["https://www.veeva.com/about/"],"verification":"verified_external"}]}""",
+    """{"employers":[{"employer":"Accenture",
+"sources":["https://www.accenture.com/th-en/about"],"verification":"verified_external"}]}""",
+    """{"employers":[{"employer":"KASIKORN Business-Technology Group (KBTG)",
+"verification":"model_recall"}]}""",
+]
+
+
 @pytest.mark.asyncio
-async def test_research_on_sends_the_search_tool_and_enforces_dossiers(
+async def test_research_on_searches_each_chosen_employer_and_enforces_dossiers(
     aran_markdown: str,
 ) -> None:
-    """The generator prompt makes a verified dossier the licence to name a
-    company. That only works if the model is actually given a search tool."""
+    """A verified dossier is the licence to name a company. The scenario picks
+    the companies; each is then searched in a call of its own, all at once."""
 
-    class ResearchProvider(StubProvider):
+    class Searchable(RoutedStub):
         caps: ClassVar[dict] = {
             "server_web_search": True,
             "web_search_tool_type": "web_search_20260209",
         }
 
-    # The unsourced companies fail validation the same way every draft, so the
-    # loop stops as stuck after STALL_DRAFTS and hands the run back for review.
-    provider = ResearchProvider(
-        [LEDGER_JSON, aran_markdown, aran_markdown, aran_markdown, FLAGS_JSON]
-    )
-    pipeline = ResumePipeline(provider, research_dossiers=True)
+    # KBTG comes back unsourced. No draft can source it, so the first draft
+    # stands, with no repair turn, and the run goes back for review.
+    provider = Searchable({
+        "scenario": [CONSTRUCTED_LEDGER],
+        "company_research": list(CONSTRUCTED_RESEARCH),
+        "draft": [aran_markdown],
+        "flags": [FLAGS_JSON],
+    })
     result = (
         await drain(
-            pipeline.generate(
+            ResumePipeline(provider, research_dossiers=True).generate(
                 PipelineInput(
                     target_title="X", mode="constructed",
                     strict_dossier=True, today=date(2026, 9, 11),
@@ -578,21 +597,34 @@ async def test_research_on_sends_the_search_tool_and_enforces_dossiers(
         )
     )[-1].data["result"]
 
-    scenario = provider.requests[0]
-    assert scenario.tools, "research was on but no search tool was sent"
-    assert scenario.tools[0]["type"] == "web_search_20260209"
-    assert scenario.tools[0]["max_uses"] >= 9, "three companies need three searches each"
-
+    scenario = by_purpose(provider, "scenario")
+    assert not scenario.tools, "the scenario searched instead of the research stage"
     instruction = scenario.messages[0]["content"]
-    assert "web_search" in instruction
-    assert "three searches per company" in instruction
+    assert "searched separately" in instruction
     # Nothing should tell the model to avoid real employers when it can research.
     assert "do NOT name real employers" not in instruction
 
-    # With research available, an unsourced company is a hard error again.
+    research = [r for r in provider.requests if r.purpose == "company_research"]
+    assert len(research) == 3, "one research call per employer"
+    assert all(r.tools[0]["max_uses"] == 3 for r in research)
+
+    # The sources land in the ledger, where the dossier rule reads them.
+    dossiers = {d["employer"]: d for d in result.ledger["dossiers"]}
+    assert dossiers["Veeva Systems"]["sources"] == ["https://www.veeva.com/about/"]
+    assert dossiers["Veeva Systems"]["verification"] == "verified_external"
+    assert dossiers["KASIKORN Business-Technology Group (KBTG)"]["verification"] == "unverified"
+
+    # An unsourced company is still a hard error; the sourced ones pass.
     dossier = [f for f in result.findings if f.rule_id == "DOSSIER_PROVENANCE"]
-    assert dossier and all(f.severity == "error" for f in dossier)
+    assert dossier and all(f.severity == "error" and "KBTG" in f.message for f in dossier)
+    assert [c["purpose"] for c in result.calls].count("draft") == 1, "repaired the unrepairable"
     assert result.needs_review is True
+
+    # The draft compiles at low effort, with the research and without a tool.
+    draft = by_purpose(provider, "draft")
+    assert draft.effort == "low" and not draft.tools
+    assert "EMPLOYER RESEARCH" in draft.messages[-1]["content"]
+    assert not by_purpose(provider, "flags").tools
 
 
 @pytest.mark.asyncio
@@ -681,12 +713,15 @@ STAGED_LEDGER = """{"mode":"grounded","total_years":9,
 {"employer":"Globex","office":"Springfield"}],
 "keyword_plan":[]}"""
 
-COMPANY_JSON = """I'll look up each employer first.
-{"employers":[
-{"employer":"Veeva Systems","sector":"life-sciences cloud","stack_in_era":"Java, React",
- "sources":["https://www.veeva.com/about/"],"verification":"verified_external"},
-{"employer":"Accenture","sector":"consulting","verification":"model_recall"},
-{"employer":"Initech","sector":"invented"}]}"""
+# One reply per employer call. The second adds an employer nobody asked about,
+# which never reaches the compile.
+COMPANY_JSON = [
+    """I'll look up the employer first.
+{"employers":[{"employer":"Veeva Systems","sector":"life-sciences cloud","stack_in_era":"Java, React",
+ "sources":["https://www.veeva.com/about/"],"verification":"verified_external"}]}""",
+    """{"employers":[{"employer":"Accenture","sector":"consulting","verification":"model_recall"},
+{"employer":"Initech","sector":"invented"}]}""",
+]
 
 EDUCATION_JSON = """{"found":true,"as_written":"King Mongkut's Institute of Technology Ladkrabang",
 "institution":"King Mongkut's Institute of Technology Ladkrabang","city":"Bangkok",
@@ -707,7 +742,8 @@ def staged_provider(aran_markdown: str, **overrides) -> RoutedStub:
     replies = {
         "criteria": [UPWORK_CRITERIA],
         "scenario": [STAGED_LEDGER],
-        "company_research": [COMPANY_JSON],
+        # One call per employer the history names: Veeva and Accenture.
+        "company_research": list(COMPANY_JSON),
         "education_research": [EDUCATION_JSON],
         "draft": [aran_markdown],
         "flags": [FLAGS_JSON],
@@ -729,8 +765,8 @@ async def test_a_posting_runs_through_criteria_scenario_research_and_compile(
 
     purposes = [c["purpose"] for c in result.calls]
     assert purposes[:2] == ["criteria", "scenario"]
-    assert set(purposes[2:4]) == {"company_research", "education_research"}
-    assert purposes[4:] == ["draft", "flags"]
+    assert sorted(purposes[2:5]) == ["company_research", "company_research", "education_research"]
+    assert purposes[5:] == ["draft", "flags"]
     assert [e.data["phase"] for e in events if e.type == "phase"][:4] == [
         "criteria", "scenario", "research", "draft",
     ]
@@ -746,15 +782,18 @@ async def test_a_posting_runs_through_criteria_scenario_research_and_compile(
     assert result.criteria["title"] == "Senior AI Engineer"
     assert result.report["must_have_total"] == 2
 
-    # Research covers the employers the history names, and nothing else.
-    company = by_purpose(provider, "company_research")
-    assert company.system[0].text == COMPANY_RESEARCH_SYSTEM
-    asked = company.messages[0]["content"]
-    assert "Veeva Systems" in asked and "Accenture" in asked
-    assert "Globex" not in asked
+    # Research covers the employers the history names, one call each, and nothing else.
+    company = [r for r in provider.requests if r.purpose == "company_research"]
+    assert all(r.system[0].text == COMPANY_RESEARCH_SYSTEM for r in company)
+    asked = [r.messages[0]["content"] for r in company]
+    assert sorted("Veeva Systems" in a for a in asked) == [False, True]
+    assert sorted("Accenture" in a for a in asked) == [False, True]
+    assert not any("Globex" in a for a in asked)
     assert by_purpose(provider, "education_research").system[0].text == EDUCATION_RESEARCH_SYSTEM
 
-    assert [e["employer"] for e in result.research["employers"]] == ["Veeva Systems", "Accenture"]
+    assert [e["employer"] for e in result.research["employers"]] == [
+        "Veeva Systems", "Accenture (Accenture Solutions Co., Ltd.)"
+    ]
     assert result.research["education"]["city"] == "Bangkok"
 
     # The compile turn carries both, and nothing research made up.
@@ -824,9 +863,9 @@ async def test_only_research_turns_get_the_search_tool(aran_markdown: str) -> No
         ResumePipeline(provider, research_dossiers=True).generate(staged_spec(aran_markdown))
     )
 
-    company = by_purpose(provider, "company_research")
-    assert company.tools[0]["max_uses"] == 6  # two employers, three searches each
-    assert "available - use web_search" in company.messages[0]["content"]
+    company = [r for r in provider.requests if r.purpose == "company_research"]
+    assert [r.tools[0]["max_uses"] for r in company] == [3, 3]  # three searches per employer
+    assert all("search with web_search before you answer" in r.messages[0]["content"] for r in company)
     assert by_purpose(provider, "education_research").tools[0]["max_uses"] == 3
     for purpose in ("criteria", "scenario", "draft", "flags"):
         assert not by_purpose(provider, purpose).tools, f"{purpose} was sent a tool"

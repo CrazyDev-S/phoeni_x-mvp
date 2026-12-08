@@ -329,6 +329,7 @@ async def _out(
 ) -> WatchOut:
     mine = next(w for w in watches if w.user_id == user_id)
     names = await display_names(session, {w.user_id for w in watches if _live(w, now)})
+    portfolio, search = await jobs.portfolio_view(session, user_id, job)
     return WatchOut(
         job_id=job.id,
         upwork_id=job.upwork_id,
@@ -340,4 +341,6 @@ async def _out(
         total_applicants=job.total_applicants,
         activity=extras(job.raw)["activity"],
         events=events,
+        portfolio=portfolio,
+        portfolio_search=search,
     )

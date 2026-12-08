@@ -1105,6 +1105,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/freelancing/jobs/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read All
+         * @description Mark every posting the filter matches as read for this user, on every page.
+         */
+        post: operations["read_all_api_v1_freelancing_jobs_read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/freelancing/jobs": {
         parameters: {
             query?: never;
@@ -1208,7 +1228,73 @@ export interface paths {
         get: operations["get_job_api_v1_freelancing_jobs__job_id__get"];
         put?: never;
         post?: never;
+        /**
+         * Delete Job
+         * @description Out of the shared list for everyone. Proposals and tracks on it are kept.
+         */
+        delete: operations["delete_job_api_v1_freelancing_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/freelancing/jobs/{job_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Job */
+        post: operations["restore_job_api_v1_freelancing_jobs__job_id__restore_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/freelancing/jobs/{job_id}/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Portfolio
+         * @description Start a search of the web for live products like this posting, kept on it for everyone.
+         *
+         *     It runs on the worker; the posting's ``portfolio_search`` says it is running
+         *     until ``portfolio`` holds the new list. A search already running for the
+         *     posting, a teammate's included, is joined rather than started again.
+         */
+        post: operations["find_portfolio_api_v1_freelancing_jobs__job_id__portfolio_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/freelancing/jobs/{job_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Job
+         * @description Read by this user only; every teammate has their own unread.
+         */
+        post: operations["read_job_api_v1_freelancing_jobs__job_id__read_post"];
+        /** Unread Job */
+        delete: operations["unread_job_api_v1_freelancing_jobs__job_id__read_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1366,7 +1452,7 @@ export interface paths {
         put?: never;
         /**
          * Generate Proposal
-         * @description Queue the next draft: the first from the posting and profile, or a revision of ``based_on_id``.
+         * @description Queue the next draft: the first from the posting (and the profile, if one is picked), or a revision of ``based_on_id``.
          */
         post: operations["generate_proposal_api_v1_freelancing_proposals_generate_post"];
         delete?: never;
@@ -2283,7 +2369,7 @@ export interface components {
         CapturedJob: {
             /**
              * Upwork Id
-             * @description The ~0... key in every job URL
+             * @description The 21 digits after "~" in the job URL
              */
             upwork_id: string;
             /**
@@ -2354,6 +2440,29 @@ export interface components {
          * @enum {string}
          */
         CredentialStatus: "unverified" | "valid" | "invalid" | "revoked";
+        /** EducationEntry */
+        EducationEntry: {
+            /**
+             * School
+             * @default
+             */
+            school: string;
+            /**
+             * Degree
+             * @default
+             */
+            degree: string;
+            /**
+             * Field
+             * @default
+             */
+            field: string;
+            /**
+             * Duration
+             * @default
+             */
+            duration: string;
+        };
         /**
          * ExportRequest
          * @description Export a stored resume, or raw markdown that was never saved.
@@ -2554,6 +2663,10 @@ export interface components {
             portfolio: components["schemas"]["PortfolioItem"][];
             /** Specialized Profiles */
             specialized_profiles: components["schemas"]["SpecializedProfile"][];
+            /** Work History */
+            work_history: components["schemas"]["WorkEntry"][];
+            /** Education */
+            education: components["schemas"]["EducationEntry"][];
             /** Raw Profile Markdown */
             raw_profile_markdown: string | null;
         };
@@ -2578,6 +2691,10 @@ export interface components {
             portfolio?: components["schemas"]["PortfolioItem"][];
             /** Specialized Profiles */
             specialized_profiles?: components["schemas"]["SpecializedProfile"][];
+            /** Work History */
+            work_history?: components["schemas"]["WorkEntry"][];
+            /** Education */
+            education?: components["schemas"]["EducationEntry"][];
             /** Upwork Profile Url */
             upwork_profile_url?: string | null;
             /** Raw Profile Markdown */
@@ -2608,6 +2725,10 @@ export interface components {
             portfolio: unknown[];
             /** Specialized Profiles */
             specialized_profiles: unknown[];
+            /** Work History */
+            work_history: unknown[];
+            /** Education */
+            education: unknown[];
             /** Upwork Profile Url */
             upwork_profile_url: string | null;
             /** Raw Profile Markdown */
@@ -2643,6 +2764,10 @@ export interface components {
             portfolio?: components["schemas"]["PortfolioItem"][] | null;
             /** Specialized Profiles */
             specialized_profiles?: components["schemas"]["SpecializedProfile"][] | null;
+            /** Work History */
+            work_history?: components["schemas"]["WorkEntry"][] | null;
+            /** Education */
+            education?: components["schemas"]["EducationEntry"][] | null;
             /** Upwork Profile Url */
             upwork_profile_url?: string | null;
             /** Raw Profile Markdown */
@@ -2722,7 +2847,7 @@ export interface components {
          * GenerationKind
          * @enum {string}
          */
-        GenerationKind: "resume_story" | "resume_job" | "tailor_job" | "tailor_instruction" | "resume_repair" | "resume_import" | "resume_prep" | "form_answer" | "jd_parse" | "proposal" | "profile";
+        GenerationKind: "resume_story" | "resume_job" | "tailor_job" | "tailor_instruction" | "resume_repair" | "resume_import" | "resume_prep" | "form_answer" | "jd_parse" | "proposal" | "profile" | "portfolio";
         /** GenerationOut */
         GenerationOut: {
             /**
@@ -2906,6 +3031,8 @@ export interface components {
             focused_at?: string | null;
             /** Hidden At */
             hidden_at?: string | null;
+            /** Read At */
+            read_at?: string | null;
             track_stage?: components["schemas"]["FreelanceTrackStage"] | null;
             /**
              * Proposal Count
@@ -3017,6 +3144,8 @@ export interface components {
             focused_at?: string | null;
             /** Hidden At */
             hidden_at?: string | null;
+            /** Read At */
+            read_at?: string | null;
             track_stage?: components["schemas"]["FreelanceTrackStage"] | null;
             /**
              * Proposal Count
@@ -3042,6 +3171,11 @@ export interface components {
                 [key: string]: unknown;
             };
             posted_by?: components["schemas"]["Teammate"] | null;
+            /** Deleted At */
+            deleted_at?: string | null;
+            deleted_by?: components["schemas"]["Teammate"] | null;
+            portfolio?: components["schemas"]["JobPortfolio"] | null;
+            portfolio_search?: components["schemas"]["PortfolioSearch"] | null;
         };
         /**
          * JobFilter
@@ -3097,6 +3231,11 @@ export interface components {
              * @default true
              */
             hide_hidden: boolean;
+            /**
+             * Unread Only
+             * @default false
+             */
+            unread_only: boolean;
             /**
              * Sort
              * @default recency
@@ -3168,6 +3307,47 @@ export interface components {
              */
             strategy: "existing" | "full";
             job?: components["schemas"]["ScrapedJob"] | null;
+        };
+        /**
+         * JobPage
+         * @description A page of the shared list, and how many of everything matching this user has not opened.
+         */
+        JobPage: {
+            /** Items */
+            items: components["schemas"]["JobCard"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * JobPortfolio
+         * @description Live products that match a posting, best first: see ``freelancing.portfolio``.
+         */
+        JobPortfolio: {
+            /**
+             * Match
+             * @default
+             */
+            match: string;
+            /**
+             * Kind
+             * @default web
+             * @enum {string}
+             */
+            kind: "mobile" | "web";
+            /** Links */
+            links?: components["schemas"]["PortfolioLink"][];
+            /**
+             * Found At
+             * Format: date-time
+             */
+            found_at: string;
+            found_by?: components["schemas"]["Teammate"] | null;
         };
         /**
          * LLMProvider
@@ -3527,6 +3707,32 @@ export interface components {
             /** Summary */
             summary?: string | null;
         };
+        /** PortfolioLink */
+        PortfolioLink: {
+            /** Url */
+            url: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+        };
+        /**
+         * PortfolioSearch
+         * @description A search for the posting's related portfolio: running now, or this user's own that failed.
+         */
+        PortfolioSearch: {
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            by?: components["schemas"]["Teammate"] | null;
+            /** Running */
+            running: boolean;
+            /** Error */
+            error?: string | null;
+        };
         /**
          * PreviewBlock
          * @description One paragraph of the .docx, or a table.
@@ -3712,6 +3918,10 @@ export interface components {
             portfolio?: components["schemas"]["PortfolioItem"][];
             /** Specialized Profiles */
             specialized_profiles?: components["schemas"]["SpecializedProfile"][];
+            /** Work History */
+            work_history?: components["schemas"]["WorkEntry"][];
+            /** Education */
+            education?: components["schemas"]["EducationEntry"][];
             /** Raw Profile Markdown */
             raw_profile_markdown?: string | null;
         };
@@ -3814,6 +4024,8 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** @default proposal */
+            kind: components["schemas"]["ProposalKind"];
             /** Profile Id */
             profile_id?: string | null;
             bid_type?: components["schemas"]["FreelanceJobType"] | null;
@@ -3823,6 +4035,11 @@ export interface components {
             bid_currency?: string | null;
             /** Connects Estimate */
             connects_estimate?: number | null;
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
             /**
              * Cover Letter Markdown
              * @default
@@ -3841,6 +4058,8 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** @default proposal */
+            kind: components["schemas"]["ProposalKind"];
             /** Profile Id */
             profile_id?: string | null;
             /** Proposal Id */
@@ -3850,6 +4069,8 @@ export interface components {
             current?: components["schemas"]["ProposalWriting"] | null;
             /** Instruction */
             instruction?: string | null;
+            /** References */
+            references?: components["schemas"]["PortfolioLink"][];
         };
         /** ProposalGenerated */
         ProposalGenerated: {
@@ -3873,6 +4094,12 @@ export interface components {
             /** Engine Version */
             engine_version: string;
         };
+        /**
+         * ProposalKind
+         * @description What the writer writes for a posting: Upwork's cover letter, or an email to the client.
+         * @enum {string}
+         */
+        ProposalKind: "proposal" | "email";
         /** ProposalOut */
         ProposalOut: {
             /**
@@ -3885,6 +4112,7 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            kind: components["schemas"]["ProposalKind"];
             /** Profile Id */
             profile_id: string | null;
             status: components["schemas"]["ProposalStatus"];
@@ -3895,6 +4123,8 @@ export interface components {
             bid_currency: string | null;
             /** Connects Estimate */
             connects_estimate: number | null;
+            /** Subject */
+            subject: string;
             /** Cover Letter Markdown */
             cover_letter_markdown: string;
             /** Answers */
@@ -3935,6 +4165,8 @@ export interface components {
             bid_currency?: string | null;
             /** Connects Estimate */
             connects_estimate?: number | null;
+            /** Subject */
+            subject?: string | null;
             /** Cover Letter Markdown */
             cover_letter_markdown?: string | null;
             /** Answers */
@@ -3988,9 +4220,14 @@ export interface components {
         };
         /**
          * ProposalWriting
-         * @description The letter and answers as the editor holds them, hand edits included.
+         * @description The writing as the editor holds it, hand edits included.
          */
         ProposalWriting: {
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
             /**
              * Cover Letter Markdown
              * @default
@@ -3998,6 +4235,11 @@ export interface components {
             cover_letter_markdown: string;
             /** Answers */
             answers?: components["schemas"]["ProposalAnswer"][];
+        };
+        /** ReadAllOut */
+        ReadAllOut: {
+            /** Read */
+            read: number;
         };
         /** RefreshRequest */
         RefreshRequest: {
@@ -5242,6 +5484,8 @@ export interface components {
             };
             /** Events */
             events?: components["schemas"]["WatchEvent"][];
+            portfolio?: components["schemas"]["JobPortfolio"] | null;
+            portfolio_search?: components["schemas"]["PortfolioSearch"] | null;
         };
         /** WatchPatch */
         WatchPatch: {
@@ -5257,7 +5501,10 @@ export interface components {
          *     checked for client activity. Without it, it only says "still watching".
          */
         WatchReport: {
-            /** Upwork Id */
+            /**
+             * Upwork Id
+             * @description The 21 digits after "~" in the job URL
+             */
             upwork_id: string;
             /** Url */
             url?: string | null;
@@ -5282,6 +5529,42 @@ export interface components {
             notify: boolean;
             /** Relay */
             relay: boolean;
+        };
+        /**
+         * WorkEntry
+         * @description One role in the profile's employment history, as Upwork lists it.
+         */
+        WorkEntry: {
+            /**
+             * Company
+             * @default
+             */
+            company: string;
+            /**
+             * Role
+             * @default
+             */
+            role: string;
+            /**
+             * Location
+             * @default
+             */
+            location: string;
+            /**
+             * Duration
+             * @default
+             */
+            duration: string;
+            /**
+             * Employment Type
+             * @default
+             */
+            employment_type: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
         };
         /**
          * WorkMode
@@ -7308,7 +7591,40 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_JobCard_"];
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_all_api_v1_freelancing_jobs_read_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobFilter"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadAllOut"];
                 };
             };
             /** @description Validation Error */
@@ -7521,6 +7837,161 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_job_api_v1_freelancing_jobs__job_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_job_api_v1_freelancing_jobs__job_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_portfolio_api_v1_freelancing_jobs__job_id__portfolio_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_job_api_v1_freelancing_jobs__job_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unread_job_api_v1_freelancing_jobs__job_id__read_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobCard"];
                 };
             };
             /** @description Validation Error */
@@ -7908,6 +8379,7 @@ export interface operations {
         parameters: {
             query?: {
                 job_id?: string | null;
+                kind?: components["schemas"]["ProposalKind"] | null;
                 status?: components["schemas"]["ProposalStatus"] | null;
                 limit?: number;
                 offset?: number;

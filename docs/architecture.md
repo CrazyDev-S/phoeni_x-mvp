@@ -82,14 +82,15 @@ extension registers every posting its users see on Upwork into
 `freelance_jobs`, one row per Upwork job id, and the job view is a plain query
 over that table: instant, free, and the same list for everyone.
 
-- **The key is Upwork's.** `upwork_id` is the `~0...` key every job URL
-  carries, unique. A batch is registered with `INSERT ... ON CONFLICT DO
+- **The key is Upwork's.** `upwork_id` is the 21-digit id after `~` in every
+  job URL, unique. A batch is registered with `INSERT ... ON CONFLICT DO
   NOTHING`, then the rows are locked in key order and merged, so simultaneous
   captures of one posting by different people make one row, with no
   check-then-insert race and no deadlock between batches.
-- **Shared rows, private marks.** Focus and hidden live in
+- **Shared rows, private marks.** Read, focus and hidden live in
   `freelance_job_marks` per `(user, job)`; tracks and proposals were per user
-  already. Hiding a posting hides it for you, not the team.
+  already. Hiding a posting hides it for you, not the team; deleting takes it
+  out of everyone's list (a soft delete, so no one's proposals go with it).
 - **The extension harvests; the server reads.** The extension knows where a
   posting is on the page and lifts it as shown - visible text, `data-test`
   labels, the description and skill tokens. Upwork's wording is read in one
@@ -108,7 +109,9 @@ over that table: instant, free, and the same list for everyone.
 ## Writers run the user's prompts verbatim
 
 The profile writer and the proposal writer each load the user's own prompt
-(`backend/prompts/profile_architect_v3.md`, `proposal_generator_v1.md`) as a
+(`backend/prompts/profile_architect_v3.md`; the proposal writer runs
+`proposal_generator_v2.md`, which Claude wrote on 2026-11-25 at the user's
+request from their v1 prompt, follow-up brief and example letter) as a
 byte-frozen system block, followed by a frozen `CONTRACT` that adapts its
 chat-style turn-taking to an editor where each instruction writes one
 numbered version. The prompt is the user's to tune, so behaviour changes go

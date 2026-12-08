@@ -5,27 +5,13 @@
  * the drafts after it are 2.1, 2.2, ...
  */
 
+import type { EducationEntry, WorkEntry } from "@/lib/freelancing";
+
 export interface TitleOption {
   text: string;
   keyword: string;
   intent: string;
   tier_signal: "premium" | "mid" | "growth" | "";
-}
-
-export interface WorkEntry {
-  company: string;
-  location: string;
-  role: string;
-  duration: string;
-  employment_type: string;
-  story: string;
-}
-
-export interface EducationEntry {
-  school: string;
-  degree: string;
-  duration: string;
-  field: string;
 }
 
 export interface PortfolioPiece {
@@ -58,7 +44,10 @@ export interface StackBrief {
   portfolio_signal: string[];
 }
 
-/** The whole written profile. A save made without the writer holds only the form's fields. */
+/**
+ * The whole written profile. Title, summary, skills, rate, work history and
+ * education are the form's fields; a save made without the writer holds only those.
+ */
 export interface ProfileDocument {
   title: string | null;
   summary: string | null;
@@ -108,8 +97,6 @@ export const versionsPath = (profileId: string | null) =>
 export function hasWriting(doc: ProfileDocument): boolean {
   return Boolean(
     doc.titles?.length ||
-      doc.work_history?.length ||
-      doc.education?.length ||
       doc.portfolio_direction?.length ||
       doc.cert_roadmap?.length ||
       doc.brief?.stack,

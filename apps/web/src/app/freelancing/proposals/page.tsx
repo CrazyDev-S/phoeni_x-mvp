@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileSignature, Plus, Trash2 } from "lucide-react";
+import { FileSignature, Mail, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -183,6 +183,9 @@ function ProposalsList() {
                 >
                   <TableCell className="w-full max-w-0">
                     <div className="flex items-center gap-2">
+                      {p.kind === "email" && (
+                        <Mail className="text-muted-foreground size-3.5 shrink-0" aria-label="Email" />
+                      )}
                       <Link
                         href={`/freelancing/proposals/${p.id}`}
                         onClick={(e) => e.stopPropagation()}
@@ -191,7 +194,8 @@ function ProposalsList() {
                         {p.job?.title || "Custom proposal"}
                       </Link>
                       <span className="text-muted-foreground hidden min-w-0 flex-1 truncate text-xs xl:inline">
-                        {p.cover_letter_markdown?.replace(/\s+/g, " ").slice(0, 160) || "No letter written yet"}
+                        {[p.subject, p.cover_letter_markdown].filter(Boolean).join(" · ").replace(/\s+/g, " ").slice(0, 160) ||
+                          "Nothing written yet"}
                       </span>
                     </div>
                   </TableCell>

@@ -24,11 +24,25 @@ export interface ProposalSpike {
   source: string;
 }
 
+/** What an email's intro leads with: the freelancer's role, latest company and top skills. */
+export interface ProposalLead {
+  role: string;
+  company: string;
+  skills: string[];
+  /** The freelancer's material, the instruction, or matched to the posting (no profile to draw on). */
+  basis: "profile" | "instructions" | "posting" | "";
+}
+
 export interface ProposalDocument {
+  /** An email's subject line; absent on a cover letter. */
+  subject?: string;
   cover_letter_markdown: string;
   answers: ProposalAnswer[];
   read?: ProposalRead;
+  /** A cover letter's experience spike. */
   spike?: ProposalSpike;
+  /** An email's intro. */
+  lead?: ProposalLead;
   questions?: string[];
   change_note?: string;
   researched?: { url: string; title: string; problem: string }[];

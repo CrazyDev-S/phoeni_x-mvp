@@ -5,22 +5,28 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from app.models.enums import (
     FreelanceAlertKind,
     FreelanceJobType,
     FreelanceTrackStage,
+    ProposalKind,
     ProposalStatus,
 )
-from app.schemas.common import ORMModel
+from app.schemas.common import ORMModel, Page
 
 # --- Capture: the browser extension registers what it sees on Upwork -------------
 
-# "~021858964253717283346", or "~01" and hex for older postings.
-JOB_KEY_PATTERN = r"^~0[12][0-9a-fA-F]{10,40}$"
+# A posting is its id: the 21 digits after "~" in every address Upwork gives it.
+# Older extension builds send it with the "~", which is not part of it.
+JobId = Annotated[
+    str,
+    BeforeValidator(lambda v: v.removeprefix("~") if isinstance(v, str) else v),
+    Field(pattern=r"^\d{21}$", description='The 21 digits after "~" in the job URL'),
+]
 # A posting's store is a few tens of kilobytes; this is headroom, not a target.
 STATE_MAX_BYTES = 400_000
 
@@ -38,7 +44,7 @@ class CapturedJob(BaseModel):
     (``app.freelancing.capture``), so a change to Upwork's pages is fixed there.
     """
 
-    upwork_id: str = Field(pattern=JOB_KEY_PATTERN, description="The ~0... key in every job URL")
+    upwork_id: JobId
     view: Literal["tile", "detail", "store"] = Field(
         description="A search/feed tile, the posting's own page, or the page's own app state"
     )
@@ -52,11 +58,6 @@ class CapturedJob(BaseModel):
     labels: dict[str, str] = Field(default_factory=dict)
     # The posting's block as the page shows it, one line per rendered line.
     text: str = Field(default="", max_length=60_000)
-
-    @field_validator("upwork_id")
-    @classmethod
-    def _lower(cls, value: str) -> str:
-        return value.lower()
 
     @field_validator("skills")
     @classmethod
@@ -133,6 +134,8 @@ class JobFilter(BaseModel):
     open_to_country: str | None = Field(default=None, max_length=80)
 
     hide_hidden: bool = True
+    # Only postings this user has not opened yet.
+    unread_only: bool = False
     sort: SortParam = "recency"
     limit: int = Field(default=50, ge=1, le=200)
     offset: int = Field(default=0, ge=0)
@@ -178,6 +181,31 @@ class Teammate(BaseModel):
     you: bool = False
 
 
+class PortfolioLink(BaseModel):
+    url: str
+    name: str = ""
+
+
+class JobPortfolio(BaseModel):
+    """Live products that match a posting, best first: see ``freelancing.portfolio``."""
+
+    # What every link shows: the work the posting asks for ("websites with an animated 3D mascot").
+    match: str = ""
+    kind: Literal["mobile", "web"] = "web"
+    links: list[PortfolioLink] = Field(default_factory=list)
+    found_at: datetime
+    found_by: Teammate | None = None
+
+
+class PortfolioSearch(BaseModel):
+    """A search for the posting's related portfolio: running now, or this user's own that failed."""
+
+    started_at: datetime
+    by: Teammate | None = None
+    running: bool
+    error: str | None = None
+
+
 class Watcher(Teammate):
     """Someone whose extension has the posting open right now."""
 
@@ -215,6 +243,7 @@ class JobCard(ORMModel):
     # This user's own marks and history with the posting.
     focused_at: datetime | None = None
     hidden_at: datetime | None = None
+    read_at: datetime | None = None
     track_stage: FreelanceTrackStage | None = None
     proposal_count: int = 0
     # As Upwork words it ("10 to 15"); ``total_applicants`` is the tier's top.
@@ -234,6 +263,22 @@ class JobDetail(JobCard):
     activity: dict = Field(default_factory=dict)
     # Whose extension posted it to the shared list first; null once that account is gone.
     posted_by: Teammate | None = None
+    # Deleted from the shared list: still reachable from a track or a proposal.
+    deleted_at: datetime | None = None
+    deleted_by: Teammate | None = None
+    # The related portfolio last found for it, by anyone; null until someone looks.
+    portfolio: JobPortfolio | None = None
+    portfolio_search: PortfolioSearch | None = None
+
+
+class JobPage(Page[JobCard]):
+    """A page of the shared list, and how many of everything matching this user has not opened."""
+
+    unread: int
+
+
+class ReadAllOut(BaseModel):
+    read: int
 
 
 class SavedSearchIn(BaseModel):
@@ -261,14 +306,9 @@ class WatchReport(BaseModel):
     checked for client activity. Without it, it only says "still watching".
     """
 
-    upwork_id: str = Field(pattern=JOB_KEY_PATTERN)
+    upwork_id: JobId
     url: str | None = Field(default=None, max_length=2000)
     state: dict | None = None
-
-    @field_validator("upwork_id")
-    @classmethod
-    def _lower(cls, value: str) -> str:
-        return value.lower()
 
     @field_validator("state")
     @classmethod
@@ -300,6 +340,9 @@ class WatchOut(BaseModel):
     total_applicants: int | None
     activity: dict
     events: list[WatchEvent] = Field(default_factory=list)
+    # The card on Upwork shows the posting's related portfolio as well.
+    portfolio: JobPortfolio | None = None
+    portfolio_search: PortfolioSearch | None = None
 
 
 class AlertOut(BaseModel):
@@ -338,6 +381,27 @@ class SpecializedProfile(BaseModel):
     overview: str | None = Field(default=None, max_length=8000)
 
 
+class WorkEntry(BaseModel):
+    """One role in the profile's employment history, as Upwork lists it."""
+
+    company: str = Field(default="", max_length=200)
+    role: str = Field(default="", max_length=200)
+    location: str = Field(default="", max_length=200)
+    # "Month YYYY – Month YYYY", or "– Present".
+    duration: str = Field(default="", max_length=100)
+    # Full-time, Contract or Freelance; empty when not known.
+    employment_type: str = Field(default="", max_length=40)
+    description: str = Field(default="", max_length=4000)
+
+
+class EducationEntry(BaseModel):
+    school: str = Field(default="", max_length=200)
+    degree: str = Field(default="", max_length=200)
+    field: str = Field(default="", max_length=200)
+    # "YYYY – YYYY".
+    duration: str = Field(default="", max_length=100)
+
+
 class FreelancerProfileIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     is_default: bool = False
@@ -347,6 +411,8 @@ class FreelancerProfileIn(BaseModel):
     skills: list[str] = Field(default_factory=list, max_length=100)
     portfolio: list[PortfolioItem] = Field(default_factory=list, max_length=50)
     specialized_profiles: list[SpecializedProfile] = Field(default_factory=list, max_length=10)
+    work_history: list[WorkEntry] = Field(default_factory=list, max_length=20)
+    education: list[EducationEntry] = Field(default_factory=list, max_length=10)
     upwork_profile_url: str | None = Field(default=None, max_length=2000)
     raw_profile_markdown: str | None = Field(default=None, max_length=40_000)
     # The writer version the form was built from, when it was; the save becomes the next whole version.
@@ -362,6 +428,8 @@ class FreelancerProfilePatch(BaseModel):
     skills: list[str] | None = Field(default=None, max_length=100)
     portfolio: list[PortfolioItem] | None = Field(default=None, max_length=50)
     specialized_profiles: list[SpecializedProfile] | None = Field(default=None, max_length=10)
+    work_history: list[WorkEntry] | None = Field(default=None, max_length=20)
+    education: list[EducationEntry] | None = Field(default=None, max_length=10)
     upwork_profile_url: str | None = Field(default=None, max_length=2000)
     raw_profile_markdown: str | None = Field(default=None, max_length=40_000)
     version_id: uuid.UUID | None = None
@@ -377,6 +445,8 @@ class FreelancerProfileOut(ORMModel):
     skills: list[str]
     portfolio: list
     specialized_profiles: list
+    work_history: list
+    education: list
     upwork_profile_url: str | None
     raw_profile_markdown: str | None
     # The latest saved version's number; none until the profile is first saved.
@@ -409,6 +479,8 @@ class FreelancerProfileDraft(BaseModel):
     skills: list[str]
     portfolio: list[PortfolioItem]
     specialized_profiles: list[SpecializedProfile]
+    work_history: list[WorkEntry]
+    education: list[EducationEntry]
     raw_profile_markdown: str | None
 
 
@@ -421,6 +493,8 @@ class ProfileMaterial(BaseModel):
     skills: list[str] = Field(default_factory=list, max_length=100)
     portfolio: list[PortfolioItem] = Field(default_factory=list, max_length=50)
     specialized_profiles: list[SpecializedProfile] = Field(default_factory=list, max_length=10)
+    work_history: list[WorkEntry] = Field(default_factory=list, max_length=20)
+    education: list[EducationEntry] = Field(default_factory=list, max_length=10)
     raw_profile_markdown: str | None = Field(default=None, max_length=40_000)
 
 
@@ -466,11 +540,13 @@ class ProposalAnswer(BaseModel):
 
 class ProposalCreate(BaseModel):
     job_id: uuid.UUID
+    kind: ProposalKind = ProposalKind.PROPOSAL
     profile_id: uuid.UUID | None = None
     bid_type: FreelanceJobType | None = None
     bid_amount: float | None = Field(default=None, ge=0)
     bid_currency: str | None = Field(default=None, max_length=3)
     connects_estimate: int | None = Field(default=None, ge=0, le=200)
+    subject: str = Field(default="", max_length=300)
     cover_letter_markdown: str = Field(default="", max_length=40_000)
     answers: list[ProposalAnswer] = Field(default_factory=list, max_length=20)
 
@@ -482,6 +558,7 @@ class ProposalPatch(BaseModel):
     bid_amount: float | None = Field(default=None, ge=0)
     bid_currency: str | None = Field(default=None, max_length=3)
     connects_estimate: int | None = Field(default=None, ge=0, le=200)
+    subject: str | None = Field(default=None, max_length=300)
     cover_letter_markdown: str | None = Field(default=None, max_length=40_000)
     answers: list[ProposalAnswer] | None = Field(default=None, max_length=20)
     # The version the editor was built from; a save records the next whole version over it.
@@ -489,8 +566,9 @@ class ProposalPatch(BaseModel):
 
 
 class ProposalWriting(BaseModel):
-    """The letter and answers as the editor holds them, hand edits included."""
+    """The writing as the editor holds it, hand edits included."""
 
+    subject: str = Field(default="", max_length=300)
     cover_letter_markdown: str = Field(default="", max_length=40_000)
     answers: list[ProposalAnswer] = Field(default_factory=list, max_length=20)
 
@@ -499,6 +577,9 @@ class ProposalGenerateIn(BaseModel):
     """Ask the writer for the next draft. Returns the queued generation, not the proposal."""
 
     job_id: uuid.UUID
+    # A new row's form; an existing proposal keeps its own.
+    kind: ProposalKind = ProposalKind.PROPOSAL
+    # Who the writer writes as. None writes from the posting and the instruction alone.
     profile_id: uuid.UUID | None = None
     # Writes the next version of an existing proposal rather than starting another.
     proposal_id: uuid.UUID | None = None
@@ -506,6 +587,10 @@ class ProposalGenerateIn(BaseModel):
     based_on_id: uuid.UUID | None = None
     current: ProposalWriting | None = None
     instruction: str | None = Field(default=None, max_length=20_000)
+    # Related-portfolio links the freelancer picked: other companies' products,
+    # cited as examples, never as the freelancer's work: "Reference products" in engine.CONTRACT.
+    # Left out, a revision keeps the picks of the version it revises; [] drops them.
+    references: list[PortfolioLink] | None = Field(default=None, max_length=15)
 
 
 class ProposalVersionOut(ORMModel):
@@ -545,12 +630,14 @@ class JobBrief(BaseModel):
 class ProposalOut(ORMModel):
     id: uuid.UUID
     job_id: uuid.UUID
+    kind: ProposalKind
     profile_id: uuid.UUID | None
     status: ProposalStatus
     bid_type: FreelanceJobType | None
     bid_amount: float | None
     bid_currency: str | None
     connects_estimate: int | None
+    subject: str
     cover_letter_markdown: str
     answers: list
     engine_version: str | None
@@ -561,6 +648,17 @@ class ProposalOut(ORMModel):
     created_at: datetime
     updated_at: datetime
     job: JobBrief | None = None
+
+
+class AnswerRegenIn(BaseModel):
+    question_index: int = Field(ge=0, lt=20)
+    version_id: uuid.UUID | None = None
+    instruction: str | None = Field(default=None, max_length=2000)
+
+
+class AnswerRegenOut(BaseModel):
+    question: str
+    answer: str
 
 
 class ProposalGenerated(BaseModel):

@@ -22,13 +22,13 @@ from app.main import app
 from app.models.enums import FreelanceJobType
 from app.worker.runner import run_once
 
-KEY = "~022056488576136638272"
+KEY = "022056488576136638272"
 TITLE = "Senior FastAPI developer for an AI product"
 
 TILE = {
     "upwork_id": KEY,
     "view": "tile",
-    "url": f"https://www.upwork.com/jobs/Senior-FastAPI_{KEY}/?referrer_url_path=/nx/search/jobs/",
+    "url": f"https://www.upwork.com/jobs/Senior-FastAPI_~{KEY}/?referrer_url_path=/nx/search/jobs/",
     "title": TITLE,
     "description": "We need a Python engineer to own our FastAPI backend. PostgreSQL and LLM APIs…",
     "skills": ["Python", "FastAPI", "PostgreSQL", "+2"],
@@ -45,7 +45,7 @@ TILE = {
 DETAIL = {
     "upwork_id": KEY,
     "view": "detail",
-    "url": f"https://www.upwork.com/jobs/{KEY}",
+    "url": f"https://www.upwork.com/jobs/~{KEY}",
     "title": TITLE,
     "description": (
         "We need a Python engineer to own our FastAPI backend.\n\n"
@@ -71,9 +71,9 @@ DETAIL = {
 }
 
 FIXED_TILE = {
-    "upwork_id": "~01a1b2c3d4e5f6a7b8c9",
+    "upwork_id": "021900000000000000001",
     "view": "tile",
-    "url": "https://www.upwork.com/jobs/~01a1b2c3d4e5f6a7b8c9",
+    "url": "https://www.upwork.com/jobs/~021900000000000000001",
     "title": "Logo for a bakery",
     "skills": ["Logo Design"],
     "text": "Fixed-price - Intermediate - Est. Budget: $300\nPayment unverified\nGermany\n"
@@ -160,7 +160,7 @@ class ProposalWriter:
 
 
 async def test_two_people_share_one_list_and_keep_their_own_marks(client, monkeypatch) -> None:
-    async def provider(session, user_id, tier):
+    async def provider(session, user_id, tier, pinned=None):
         return ProposalWriter()
 
     monkeypatch.setattr("app.api.v1.freelancing.proposals.get_provider", provider)
@@ -272,8 +272,8 @@ async def test_two_people_share_one_list_and_keep_their_own_marks(client, monkey
 
 async def test_simultaneous_captures_of_one_posting_make_one_row(client) -> None:
     people = [await _user(client) for _ in range(4)]
-    key = "~01" + uuid.uuid4().hex[:18]
-    capture = {**TILE, "upwork_id": key, "url": f"https://www.upwork.com/jobs/{key}"}
+    key = "02" + str(uuid.uuid4().int)[:19]
+    capture = {**TILE, "upwork_id": key, "url": f"https://www.upwork.com/jobs/~{key}"}
 
     responses = await asyncio.gather(
         *(client.post("/api/v1/freelancing/jobs/capture", headers=who, json={"jobs": [capture]}) for who in people)
@@ -281,12 +281,80 @@ async def test_simultaneous_captures_of_one_posting_make_one_row(client) -> None
     assert all(r.status_code == 200 for r in responses), [r.text for r in responses]
     assert sum(r.json()["created"] for r in responses) == 1
     assert len({r.json()["jobs"][0]["id"] for r in responses}) == 1
-    # The key is case-blind, as Upwork's links are.
+    # The id is the 21 digits alone: an older extension's "~" names the same posting.
     res = await client.post(
         "/api/v1/freelancing/jobs/capture", headers=people[0],
-        json={"jobs": [{**capture, "upwork_id": key.upper()}]},
+        json={"jobs": [{**capture, "upwork_id": f"~{key}"}]},
     )
-    assert res.json()["created"] == 0
+    assert res.json()["created"] == 0 and res.json()["jobs"][0]["upwork_id"] == key
+
+
+class EmailWriter:
+    """Writes one email and keeps the request, to see what the writer was told."""
+
+    model = "stub-writer"
+
+    def __init__(self) -> None:
+        self.requests = []
+
+    async def stream(self, req):
+        self.requests.append(req)
+        reply = {
+            "read": {"fear": "A slow build.", "anchor": "FastAPI", "outcome": "A shipped product.", "mirror": "AI"},
+            "lead": {"role": "Backend engineer", "company": "", "skills": ["FastAPI"], "basis": "posting"},
+            "subject": "Your FastAPI AI backend",
+            "body": "Hi there,\n\nSounds like **speed** matters.\n\nBest,\n[Your name]",
+            "questions": ["Which FastAPI project fits best?"],
+            "change_note": "Leads with the plan.",
+        }
+        yield LLMEvent("text_delta", {"text": json.dumps(reply)})
+        yield LLMEvent("done", {"stop_reason": "end_turn"})
+
+
+async def test_an_email_is_written_from_the_posting_alone_unless_a_profile_is_picked(client, monkeypatch) -> None:
+    writer = EmailWriter()
+
+    async def provider(session, user_id, tier, pinned=None):
+        return writer
+
+    monkeypatch.setattr("app.api.v1.freelancing.proposals.get_provider", provider)
+    monkeypatch.setattr("app.freelancing.proposals.run.get_provider", provider)
+    alex = await _user(client)
+    job_id = (await client.post("/api/v1/freelancing/jobs/capture", headers=alex, json={"jobs": [DETAIL]})).json()["jobs"][0]["id"]
+    # A default profile exists, and still no profile is the one written as.
+    await client.post("/api/v1/freelancing/profiles", headers=alex, json={"name": "Alex", "hourly_rate": 60})
+
+    res = await client.post(
+        "/api/v1/freelancing/proposals/generate", headers=alex, json={"job_id": job_id, "kind": "email", "profile_id": None}
+    )
+    assert res.status_code == 202, res.text
+    for _ in range(20):
+        if not await run_once():
+            break
+    (req,) = writer.requests
+    # An email runs its own method, not the proposal's.
+    assert req.system[0].text.startswith("# Email Agent Instruction")
+    assert "the email editor's contract" in req.system[-1].text
+    turn = req.messages[0]["content"]
+    assert "(No profile." in turn and "<screening_questions>" not in turn
+
+    email = (await client.get(f"/api/v1/freelancing/proposals/{res.json()['proposal_id']}", headers=alex)).json()
+    assert email["kind"] == "email" and email["profile_id"] is None
+    assert email["subject"] == "Your FastAPI AI backend" and email["answers"] == []
+    assert email["bid_amount"] is None and email["connects_estimate"] is None
+    (first,) = (await client.get(f"/api/v1/freelancing/proposals/{email['id']}/versions", headers=alex)).json()["items"]
+    assert first["document"]["lead"]["basis"] == "posting" and "spike" not in first["document"]
+    listed = (await client.get(f"/api/v1/freelancing/proposals?job_id={job_id}&kind=proposal", headers=alex)).json()
+    assert listed["total"] == 0
+
+    # A hand-edited subject is part of the saved version.
+    res = await client.patch(
+        f"/api/v1/freelancing/proposals/{email['id']}", headers=alex,
+        json={"subject": "Your AI backend", "cover_letter_markdown": email["cover_letter_markdown"], "version_id": email["version_id"]},
+    )
+    versions = (await client.get(f"/api/v1/freelancing/proposals/{email['id']}/versions", headers=alex)).json()["items"]
+    assert [(v["major"], v["minor"]) for v in versions] == [(1, 1), (1, 0)]
+    assert versions[-1]["document"]["subject"] == "Your AI backend"
 
 
 async def test_deleting_a_proposal_takes_it_out_of_the_pipeline(client, auth) -> None:
@@ -312,3 +380,56 @@ async def test_deleting_a_proposal_takes_it_out_of_the_pipeline(client, auth) ->
     assert (await client.get("/api/v1/freelancing/tracks", headers=auth)).json() == []
     job = (await client.get(f"/api/v1/freelancing/jobs/{job_id}", headers=auth)).json()
     assert job["focused_at"] is None and job["track_stage"] is None
+
+
+async def test_each_teammate_reads_for_themselves_and_a_delete_sticks(client) -> None:
+    alex, sam = await _user(client), await _user(client)
+    # Their own postings, so whatever ran before does not count here.
+    api = {"key": "021900000000000000901", "title": "Zebracorn API build"}
+    logo = {"key": "021900000000000000902", "title": "Zebracorn logo"}
+    tiles = [
+        {**TILE, "upwork_id": api["key"], "url": f"https://www.upwork.com/jobs/~{api['key']}", "title": api["title"]},
+        {**FIXED_TILE, "upwork_id": logo["key"], "url": f"https://www.upwork.com/jobs/~{logo['key']}", "title": logo["title"]},
+    ]
+    ids = {j["upwork_id"]: j["id"] for j in (await client.post(
+        "/api/v1/freelancing/jobs/capture", headers=alex, json={"jobs": tiles})).json()["jobs"]}
+    api_id, logo_id = ids[api["key"]], ids[logo["key"]]
+
+    async def search(who, **f):
+        res = await client.post("/api/v1/freelancing/jobs/search", headers=who, json={"query": "zebracorn", **f})
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    # New postings are unread for everyone, whoever's browser brought them in.
+    assert (await search(alex))["unread"] == 2 and (await search(sam))["unread"] == 2
+
+    # Sam opens one, twice at once as a panel can: read for Sam alone.
+    for _ in range(2):
+        res = await client.post(f"/api/v1/freelancing/jobs/{api_id}/read", headers=sam)
+        assert res.status_code == 200 and res.json()["read_at"] is not None
+    assert [j["id"] for j in (await search(sam, unread_only=True))["items"]] == [logo_id]
+    assert (await search(alex))["unread"] == 2
+    res = await client.delete(f"/api/v1/freelancing/jobs/{api_id}/read", headers=sam)
+    assert res.json()["read_at"] is None and (await search(sam))["unread"] == 2
+
+    # Read all reads what the filter matches, on every page, and nothing else.
+    res = await client.post("/api/v1/freelancing/jobs/read-all", headers=alex, json={"query": "zebracorn", "job_type": "fixed"})
+    assert res.json() == {"read": 1}
+    assert [j["id"] for j in (await search(alex, unread_only=True))["items"]] == [api_id]
+
+    # Alex is tracking the posting when Sam deletes it: gone from every list, the track kept.
+    await client.post(f"/api/v1/freelancing/jobs/{api_id}/focus", headers=alex)
+    res = await client.delete(f"/api/v1/freelancing/jobs/{api_id}", headers=sam)
+    assert res.status_code == 200, res.text
+    for who in (alex, sam):
+        assert [j["id"] for j in (await search(who))["items"]] == [logo_id]
+    assert (await client.get("/api/v1/freelancing/jobs?focused=true", headers=alex)).json()["total"] == 0
+    detail = (await client.get(f"/api/v1/freelancing/jobs/{api_id}", headers=alex)).json()
+    assert detail["deleted_at"] is not None and detail["deleted_by"]["you"] is False
+    assert detail["track_stage"] == "focused"
+
+    # A teammate's browser seeing it again does not bring it back; restoring does.
+    await client.post("/api/v1/freelancing/jobs/capture", headers=alex, json={"jobs": tiles[:1]})
+    assert (await search(sam))["total"] == 1
+    await client.post(f"/api/v1/freelancing/jobs/{api_id}/restore", headers=alex)
+    assert (await search(sam))["total"] == 2

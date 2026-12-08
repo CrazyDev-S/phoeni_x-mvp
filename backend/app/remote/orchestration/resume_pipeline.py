@@ -33,12 +33,12 @@ from app.core.timezone import app_today
 from app.llm.prompts import (
     COMPANY_RESEARCH_SYSTEM,
     CRITERIA_SYSTEM,
-    DRAFT_TURN,
     EDUCATION_RESEARCH_SYSTEM,
     FLAGS_TURN,
     company_research_turn,
     compile_turn,
     criteria_turn,
+    draft_turn,
     education_research_turn,
     frozen_system_prompt,
     import_turn,
@@ -71,13 +71,14 @@ from app.remote.orchestration import ats_report
 from app.remote.orchestration.staging import (
     clean_criteria,
     researchable_employers,
+    sourced,
     stated_education,
 )
 from app.remote.resume.document import Resume
 from app.remote.resume.parser import SECTIONS, ResumeMarkdownError, parse
 from app.remote.resume.renderer import render_plain_text
 from app.remote.validation.import_review import review_import
-from app.remote.validation.rules import Context, Finding, employer_keys, validate
+from app.remote.validation.rules import Context, Finding, validate
 
 log = logging.getLogger(__name__)
 
@@ -99,8 +100,14 @@ CRITERIA_MAX_TOKENS = 16_000
 RESEARCH_MAX_TOKENS = 24_000
 MAX_OUTPUT_CEILING = 128_000
 
-# Searches a research turn may run for each employer, or for the education.
+# Searches a research turn may run: each employer, and the education, has a
+# turn of its own.
 SEARCHES_PER_ITEM = 3
+
+# A generation's draft compiles a ledger whose every fact is already fixed, so
+# it needs little reasoning: at "high" it spent ~9k tokens on a 1.5k-token
+# resume. The Python gate and the repair loop still check every draft.
+COMPILE_EFFORT = "low"
 
 # How much of a model's reason for declining reaches the user.
 DECLINE_QUOTE_CHARS = 600
@@ -184,13 +191,10 @@ class ResumePipeline:
         self.research_enabled = bool(
             research_dossiers and getattr(provider, "caps", {}).get("server_web_search")
         )
-        # Sent on every turn of the generator conversation unless a turn says
-        # otherwise. Three companies x at least three searches each, plus
-        # headroom.
-        self.tools: list[dict] = []
-        if self.research_enabled:
-            tool_type = provider.caps.get("web_search_tool_type", "web_search_20260209")
-            self.tools = [{"type": tool_type, "name": "web_search", "max_uses": 24}]
+        # Sent on every turn of a tailoring, editing or import conversation.
+        # A generation never sends it: its searches run as a research stage of
+        # their own, one call per employer, all at once.
+        self.tools: list[dict] = self._search_tools(max_uses=24)
 
     # -- public entry points ----------------------------------------------
 
@@ -199,8 +203,10 @@ class ResumePipeline:
 
         Built from the candidate's own history, it runs in stages: the
         posting's criteria, the scenario built on them, research on the
-        employers and education the history names - both at once - and the
-        compile. A constructed scenario keeps to one conversation.
+        employers and education the history names - all at once - and the
+        compile. A constructed scenario reads the posting itself; with research
+        on, the employers it chose are searched between the scenario and the
+        draft.
         """
         stream = self._constructed(spec) if spec.mode == "constructed" else self._staged(spec)
         async for event in stream:
@@ -265,7 +271,9 @@ class ResumePipeline:
             )
             yield LLMEvent("phase", {"phase": "research", "label": label, "percent": 35})
             found_employers, found_education = await asyncio.gather(
-                self._research_employers(employers, criteria, today),
+                self._research_employers(
+                    employers, criteria["core_stack"] if criteria else [], today
+                ),
                 self._research_education(history, education, today),
             )
             if found_employers:
@@ -283,7 +291,7 @@ class ResumePipeline:
             }
         )
         resume, content_markdown, findings = await self._draft_and_repair(
-            messages, spec, ledger, today, percent=50, tools=[]
+            messages, spec, ledger, today, percent=50, tools=[], effort=COMPILE_EFFORT
         )
         async for event in self._finish(
             messages, spec, today, resume, content_markdown, findings, ledger,
@@ -313,22 +321,37 @@ class ResumePipeline:
                 ),
             }
         )
+        # No tool on any turn of this conversation either: the employers it
+        # chooses are searched afterwards, each in its own call, all at once.
         ledger_resp = await self._call(
             "scenario", messages,
-            output_schema=SCENARIO_LEDGER, max_tokens=SCENARIO_MAX_TOKENS,
+            output_schema=SCENARIO_LEDGER, max_tokens=SCENARIO_MAX_TOKENS, tools=[],
         )
         ledger = _coerce(SCENARIO_LEDGER, ledger_resp)
         if ledger and ledger["input_problem"].strip():
             raise _declined(ledger["input_problem"])
         messages.append({"role": "assistant", "content": ledger_resp.text})
 
+        research: dict = {}
+        employers = researchable_employers(ledger) if ledger and self.research_enabled else []
+        if employers:
+            yield LLMEvent("phase", {"phase": "research", "label": "Researching employers", "percent": 30})
+            found = await self._research_employers(
+                employers, ats_report.must_keywords(ledger), today
+            )
+            if found:
+                research["employers"] = found
+                # The sources land in the ledger, where DOSSIER_PROVENANCE reads them.
+                ledger = sourced(ledger, found)
+
         yield LLMEvent("phase", {"phase": "draft", "label": "Drafting the resume", "percent": 45})
-        messages.append({"role": "user", "content": DRAFT_TURN})
+        messages.append({"role": "user", "content": draft_turn(employers=research.get("employers"))})
         resume, content_markdown, findings = await self._draft_and_repair(
-            messages, spec, ledger, today, percent=45
+            messages, spec, ledger, today, percent=45, tools=[], effort=COMPILE_EFFORT
         )
         async for event in self._finish(
-            messages, spec, today, resume, content_markdown, findings, ledger
+            messages, spec, today, resume, content_markdown, findings, ledger,
+            tools=[], research=research,
         ):
             yield event
 
@@ -490,13 +513,24 @@ class ResumePipeline:
         return clean_criteria(criteria)
 
     async def _research_employers(
-        self, employers: list[dict], criteria: dict | None, today: date
+        self, employers: list[dict], core_stack: list[str], today: date
     ) -> list[dict] | None:
-        """Stage 3: what each of the candidate's employers was, in their years
-        there. Enrichment, so a failure leaves the compile without it rather
-        than failing the run."""
-        if not employers:
-            return None
+        """Stage 3: what each employer was, in the years of the role.
+
+        One call per employer, all at once: searched in one call they ran one
+        after another, and the run waited for every search in turn. Now it
+        waits for the slowest employer alone.
+        """
+        found = await asyncio.gather(
+            *(self._research_employer(e, core_stack, today) for e in employers)
+        )
+        return [p for p in found if p is not None] or None
+
+    async def _research_employer(
+        self, employer: dict, core_stack: list[str], today: date
+    ) -> dict | None:
+        """One employer's research. Enrichment, so a failure leaves the compile
+        without it rather than failing the run."""
         try:
             resp = await self._call(
                 "company_research",
@@ -504,8 +538,8 @@ class ResumePipeline:
                     {
                         "role": "user",
                         "content": company_research_turn(
-                            employers=employers,
-                            core_stack=criteria["core_stack"] if criteria else [],
+                            employers=[employer],
+                            core_stack=core_stack,
                             today=today.isoformat(),
                             can_search=self.research_enabled,
                         ),
@@ -515,18 +549,20 @@ class ResumePipeline:
                 max_tokens=RESEARCH_MAX_TOKENS,
                 effort="medium",
                 system=[SystemBlock(COMPANY_RESEARCH_SYSTEM, cache=self.cache_ttl)],
-                tools=self._search_tools(len(employers)),
+                tools=self._search_tools(),
             )
         except LLMError as exc:
-            log.warning("employer research skipped: %s", exc)
+            log.warning("research on %s skipped: %s", employer["employer"], exc)
             return None
         research = _coerce(COMPANY_RESEARCH, resp)
-        if research is None:
+        if research is None or not research["employers"]:
             return None
-        # Only the employers asked about; research never adds one.
-        asked = {key for d in employers for key in employer_keys(d["employer"])}
-        found = [p for p in research["employers"] if employer_keys(p["employer"]) & asked]
-        return found or None
+        # The call asks about one employer, so its answer is that employer's,
+        # named as asked. Matched on the name the model echoed, a real run
+        # lost nine sources: it copied the whole line it was given
+        # ("Dropbox · San Francisco, California (HQ). Under Virtual First...")
+        # and no longer matched "Dropbox".
+        return {**research["employers"][0], "employer": employer["employer"]}
 
     async def _research_education(
         self, history: str, education: str, today: date
@@ -552,18 +588,35 @@ class ResumePipeline:
                 max_tokens=RESEARCH_MAX_TOKENS,
                 effort="medium",
                 system=[SystemBlock(EDUCATION_RESEARCH_SYSTEM, cache=self.cache_ttl)],
-                tools=self._search_tools(1),
+                tools=self._search_tools(),
             )
         except LLMError as exc:
             log.warning("education research skipped: %s", exc)
             return None
         return stated_education(_coerce(EDUCATION_RECORD, resp), history)
 
-    def _search_tools(self, items: int) -> list[dict]:
+    def _search_tools(self, max_uses: int = SEARCHES_PER_ITEM) -> list[dict]:
+        """The web search tool, called by the model itself and nowhere else.
+
+        Left to its default, web_search_20260209 also runs from a code sandbox
+        (dynamic filtering). Measured on research turns: the model's search
+        script crashed on the result's shape, every retry re-ran the search,
+        and the three-search budget ran out before it read a single result -
+        so every dossier came back without a source, and DOSSIER_PROVENANCE
+        held the resume back. Called directly, each result lands in the turn
+        with its URL, and those URLs are what a dossier's sources are.
+        """
         if not self.research_enabled:
             return []
         tool_type = self.provider.caps.get("web_search_tool_type", "web_search_20260209")
-        return [{"type": tool_type, "name": "web_search", "max_uses": SEARCHES_PER_ITEM * items}]
+        return [
+            {
+                "type": tool_type,
+                "name": "web_search",
+                "max_uses": max_uses,
+                "allowed_callers": ["direct"],
+            }
+        ]
 
     async def apply_instructions(
         self, *, base_resume_md: str, instructions: str, spec: PipelineInput
@@ -782,6 +835,7 @@ class ResumePipeline:
         *,
         percent: int,
         tools: list[dict] | None = None,
+        effort: str = "high",
     ) -> tuple[Resume, str, list[Finding]]:
         """Draft, parse, validate, and repair until no error - and no missing
         must-have keyword - remains.
@@ -807,7 +861,9 @@ class ResumePipeline:
         best: tuple[Resume, str, list[Finding]] | None = None
 
         while True:
-            resp = await self._call("draft", messages, max_tokens=DRAFT_MAX_TOKENS, tools=tools)
+            resp = await self._call(
+                "draft", messages, max_tokens=DRAFT_MAX_TOKENS, effort=effort, tools=tools
+            )
             content_markdown = _extract_document(resp.text)
             messages.append({"role": "assistant", "content": resp.text})
 
@@ -1070,7 +1126,19 @@ def _error_count(findings: list[Finding]) -> int:
 
 
 def _to_fix(findings: list[Finding]) -> list[Finding]:
-    return [f for f in findings if f.severity == "error" or f.rule_id in REPAIRED_WARNINGS]
+    """What a repair turn can change: the document, never the ledger.
+
+    A dossier with no source is the research stage's result. Sent to the
+    draft, it cost three repair passes in a real run, each one answering that
+    it has no search tool and will not invent a URL - and the finding still
+    reaches the run's report, where it holds the resume back.
+    """
+    return [
+        f
+        for f in findings
+        if (f.severity == "error" or f.rule_id in REPAIRED_WARNINGS)
+        and not f.path.startswith("ledger")
+    ]
 
 
 def _rank(findings: list[Finding]) -> tuple[int, int]:

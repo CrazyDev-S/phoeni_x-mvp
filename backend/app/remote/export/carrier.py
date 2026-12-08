@@ -29,6 +29,7 @@ REQUIRED_STYLES = frozenset(
     {
         "ResumeName", "ResumeTagline", "ResumeContact", "ResumeAvailability",
         "ResumeSection", "ResumeBar", "ResumeBody", "ResumeSummary", "ResumeRole",
+        "ResumeJobTitle",
         "ResumeCompany", "ResumeContext", "ResumePromotion", "ResumeBullet",
         "ResumeSkillLine", "ResumeEduDegree", "ResumeEduDetail",
     }
@@ -100,9 +101,13 @@ def build_carrier(spec: StyleSpec):
     if spec.justify_summary:
         summary.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
 
-    role = add("ResumeRole", size=spec.body_pt, space_before=6, space_after=1,
+    role = add("ResumeRole", size=spec.body_pt, bold=True, space_before=6, space_after=1,
                keep_with_next=True, keep_together=True)
     _right_tab(role, spec)
+    # A title held at the company above: lighter than the bold company line.
+    job_title = add("ResumeJobTitle", size=spec.body_pt, italic=True, space_before=2,
+                    space_after=1, keep_with_next=True, keep_together=True)
+    _right_tab(job_title, spec)
 
     add("ResumeCompany", size=spec.body_pt, space_after=1, keep_with_next=True)
     add("ResumeContext", size=spec.context_pt, italic=True, color=spec.context_color,

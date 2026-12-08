@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, FileSignature, Search } from "lucide-react";
+import { ArrowRight, FileSignature, Mail, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -110,7 +110,7 @@ export default function FreelancingOverviewPage() {
                 {focused.data.items.slice(0, 12).map((job) => (
                   <TableRow key={job.id}>
                     <TableCell className="w-full max-w-0">
-                      <Link href={`/freelancing/jobs/${job.id}`} className="block truncate font-medium hover:underline" title={job.title}>
+                      <Link href={`/freelancing/jobs?job=${job.id}`} className="block truncate font-medium hover:underline" title={job.title}>
                         {job.title}
                       </Link>
                     </TableCell>
@@ -161,8 +161,12 @@ export default function FreelancingOverviewPage() {
                 {proposals.data.items.map((p) => (
                   <TableRow key={p.id}>
                     <TableCell className="w-full max-w-0">
-                      <Link href={`/freelancing/proposals/${p.id}`} className="block truncate font-medium hover:underline">
-                        {p.job?.title ?? "Proposal"}
+                      <Link
+                        href={`/freelancing/proposals/${p.id}`}
+                        className="flex items-center gap-1.5 font-medium hover:underline"
+                      >
+                        {p.kind === "email" && <Mail className="text-muted-foreground size-3.5 shrink-0" aria-label="Email" />}
+                        <span className="truncate">{p.job?.title ?? "Proposal"}</span>
                       </Link>
                     </TableCell>
                     <TableCell>

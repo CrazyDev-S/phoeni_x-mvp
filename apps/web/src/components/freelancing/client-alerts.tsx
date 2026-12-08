@@ -91,7 +91,7 @@ export function ClientAlertItems({ items, seen }: { items: TeamAlert[]; seen: nu
           const Icon = alert.kind === "client_viewed" ? Eye : UsersRound;
           return (
             <DropdownMenuItem key={alert.id} asChild className="items-start gap-2.5 py-2">
-              <Link href={`/freelancing/jobs/${alert.job_id}`}>
+              <Link href={`/freelancing/jobs?job=${alert.job_id}`}>
                 <Icon className="text-brand mt-0.5" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{alert.title}</span>

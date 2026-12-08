@@ -13,25 +13,9 @@
  * fix, not a release. The text harvest of listings lives in `./upwork`.
  */
 
-import { jobKey } from "./upwork";
-
 /**
- * The posting a URL has open: its own page (`/jobs/...~key`) or the slide-over a
- * search or feed opens (`.../details/~key`). Null for every other page.
- */
-export function jobKeyOf(url: string): string | null {
-  let path: string;
-  try {
-    path = new URL(url).pathname;
-  } catch {
-    return null;
-  }
-  if (!/^\/jobs\//.test(path) && !/\/details\/~/.test(path)) return null;
-  return jobKey(path);
-}
-
-/**
- * Upwork's store for the posting `key`, packed to plain JSON: `{job, buyer, sands}`.
+ * Upwork's store for the posting `key` (its 21-digit id), packed to plain JSON:
+ * `{job, buyer, sands}`.
  *
  * `fresh: false` reads the open page (no request to Upwork). `fresh: true`
  * loads the posting in a hidden frame of the same tab and reads that, which is
@@ -47,7 +31,8 @@ export function readUpworkJob(
   timeoutMs: number,
 ): Promise<Record<string, unknown> | null> {
   type Tree = Record<string, any>;
-  const want = key.replace(/^~/, "").toLowerCase();
+  // Upwork's ciphertext is the id behind a "~": the id is what is compared.
+  const idOf = (cipher: unknown) => String(cipher ?? "").replace(/^~/, "");
   const MAX_CHARS = 350_000;
 
   const storeOf = (win: any): Tree | null => {
@@ -61,7 +46,13 @@ export function readUpworkJob(
     return null;
   };
 
-  // The jobDetails module, wherever this build of Upwork mounts it.
+  const isThisPosting = (details: Tree | undefined): details is Tree => {
+    const job = details?.job;
+    return idOf(job?.ciphertext ?? job?.cipherText) === key && job?.clientActivity?.totalApplicants !== undefined;
+  };
+
+  // The jobDetails module holding this posting, wherever this build of Upwork
+  // mounts it. A search page can hold another posting's too: only the id decides.
   const detailsIn = (root: unknown): Tree | null => {
     const queue: unknown[] = [root];
     const seen = new Set<unknown>();
@@ -69,16 +60,10 @@ export function readUpworkJob(
       const node = queue.shift() as Tree;
       if (!node || typeof node !== "object" || seen.has(node)) continue;
       seen.add(node);
-      if (node.jobDetails?.job) return node.jobDetails;
+      if (isThisPosting(node.jobDetails)) return node.jobDetails;
       for (const k in node) if (node[k] && typeof node[k] === "object") queue.push(node[k]);
     }
     return null;
-  };
-
-  const isThisPosting = (details: Tree | null): details is Tree => {
-    const job = details?.job;
-    const cipher = String(job?.ciphertext ?? job?.cipherText ?? "").replace(/^~/, "").toLowerCase();
-    return cipher === want && job?.clientActivity?.totalApplicants !== undefined;
   };
 
   const read = (win: any): Tree | null => {
@@ -87,7 +72,7 @@ export function readUpworkJob(
     const roots = fresh ? [win.__NUXT__, storeOf(win)] : [storeOf(win), win.__NUXT__];
     for (const root of roots) {
       const details = root ? detailsIn(root) : null;
-      if (isThisPosting(details)) return details;
+      if (details) return details;
     }
     return null;
   };
@@ -142,7 +127,7 @@ export function readUpworkJob(
         "position:absolute;left:-99999px;top:-99999px;width:1px;height:1px;opacity:0;border:0;pointer-events:none";
       // Background tabs throttle timers; the load event still fires on time.
       frame.addEventListener("load", attempt);
-      frame.src = `${location.origin}/jobs/${key}`;
+      frame.src = `${location.origin}/jobs/~${key}`;
       (document.body ?? document.documentElement).appendChild(frame);
     }
     timer = setInterval(attempt, 300);

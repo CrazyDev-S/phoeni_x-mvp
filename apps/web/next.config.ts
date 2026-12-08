@@ -42,6 +42,9 @@ const config: NextConfig = {
         destination: "/remote/applications/:path*",
         permanent: false,
       },
+      // A posting opens in the panel beside the job list; its old page address
+      // (the extension and older links use it) lands there.
+      { source: "/freelancing/jobs/:id", destination: "/freelancing/jobs?job=:id", permanent: false },
     ];
   },
 };

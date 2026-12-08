@@ -92,12 +92,13 @@ def _whole(value: Any) -> int:
     return 0
 
 
-# The model's way to say "this cannot be done". Without it a model that will
-# not build the resume has to fill the schema anyway, and refuses later in
-# prose - where it reads as a parse error.
+# The one input with nothing to build for: a capture that holds no work at all.
+# INPUT_PROBLEM_RULE in prompts.py draws the line; this only restates it.
 INPUT_PROBLEM = text(
-    "Empty, unless the input cannot or should not become a resume. Then the "
-    "reason, in one or two plain sentences, and nothing else filled."
+    "Empty, unless the text has no work in it at all (a captcha, a login wall, "
+    "an error page, page code). Then the reason in one plain sentence, and "
+    "nothing else filled. Never for work posted in another form - an RFP, a "
+    "client brief, a vendor request."
 )
 
 KEYWORD_PLAN = array(
@@ -192,11 +193,7 @@ SCENARIO_LEDGER = obj(
 
 JOB_CRITERIA = obj(
     {
-        "input_problem": text(
-            "Empty, unless the text is not a job posting (a captcha, a login "
-            "wall, page code). Then the reason in one plain sentence, and "
-            "nothing else filled."
-        ),
+        "input_problem": INPUT_PROBLEM,
         "title": text("The role's title as the posting gives it, without posting or platform words."),
         "standard_title": text("The industry-standard equivalent of title."),
         "role_family": text("e.g. Backend, Data Engineering, Platform/DevOps."),

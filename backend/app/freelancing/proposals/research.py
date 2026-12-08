@@ -1,9 +1,12 @@
-"""The pages an instruction links to, read before the writer runs.
+"""The pages a proposal is written from, read before the writer runs.
 
-The method researches a project URL when one is given. The links come from
-the freelancer's instruction, and the server fetches them, so every hop is
-checked: http(s) only, and a host that resolves to a public address, never
-loopback, private, link-local (the cloud metadata service) or reserved.
+The method researches a project URL when one is given: its stack, product
+category, constraints and tone. The links are the freelancer's instruction's
+and the reference products they picked, and the server fetches them, so
+every hop is checked: http(s) only, and a host that resolves to a public
+address, never loopback, private, link-local (the cloud metadata service) or
+reserved. A page's text rarely names its stack, so what its code loads is
+read too.
 """
 
 from __future__ import annotations
@@ -24,6 +27,29 @@ MAX_BYTES = 2_000_000
 MAX_CHARS = 12_000
 MAX_REDIRECTS = 4
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+# What a page is built with, as its own code shows it.
+STACK = tuple(
+    (name, re.compile(pattern, re.IGNORECASE))
+    for name, pattern in (
+        ("Three.js", r"three(?:\.module)?(?:\.min)?\.js|/three@|three/examples/"),
+        ("React Three Fiber", r"@react-three/"),
+        ("Spline", r"@splinetool|\.spline\.design"),
+        ("Babylon.js", r"babylon(?:\.max)?\.js|@babylonjs"),
+        ("PlayCanvas", r"playcanvas"),
+        ("Unity WebGL", r"createUnityInstance|UnityLoader"),
+        ("GSAP", r"gsap(?:\.min)?\.js|/gsap@|ScrollTrigger"),
+        ("Lottie", r"lottie(?:-web|-player|files)|bodymovin"),
+        ("Rive", r"@rive-app"),
+        ("Next.js", r"/_next/static/"),
+        ("Nuxt", r"/_nuxt/"),
+        ("Webflow", r"data-wf-page|website-files\.com"),
+        ("Framer", r"framerusercontent\.com"),
+        ("Shopify", r"cdn\.shopify\.com"),
+        ("WordPress", r"/wp-content/|/wp-includes/"),
+        ("Wix", r"static\.wixstatic\.com"),
+        ("Squarespace", r"static1\.squarespace\.com"),
+    )
+)
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (compatible; PhoeniX proposal research)",
     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
@@ -35,6 +61,8 @@ class Page:
     url: str
     title: str = ""
     text: str = ""
+    # What its code shows it is built with.
+    stack: tuple[str, ...] = ()
     # Why the page could not be read; empty when it was.
     problem: str = ""
 
@@ -105,6 +133,17 @@ def _page(url: str, body: bytes, encoding: str, *, plain: bool) -> Page:
         return Page(url=url, text=_squash(raw)[:MAX_CHARS])
     soup = BeautifulSoup(raw, "lxml")
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
+    # The scripts and stylesheets it loads, never its prose, which may only mention a tool.
+    code = " ".join(str(tag) for tag in soup(["script", "link"]))
+    if soup.html:
+        code += " " + " ".join(soup.html.attrs)
+    generator = soup.find("meta", attrs={"name": "generator"})
+    stack = tuple(
+        dict.fromkeys(
+            [name for name, pattern in STACK if pattern.search(code)]
+            + ([str(generator.get("content")).strip()[:60]] if generator and generator.get("content") else [])
+        )
+    )
     description = soup.find("meta", attrs={"name": "description"}) or soup.find(
         "meta", attrs={"property": "og:description"}
     )
@@ -114,8 +153,8 @@ def _page(url: str, body: bytes, encoding: str, *, plain: bool) -> Page:
     summary = str(description.get("content") or "").strip() if description else ""
     text = f"{summary}\n\n{body_text}" if summary and summary not in body_text else body_text
     if not text.strip():
-        return Page(url=url, title=title, problem="the page shows no text without JavaScript")
-    return Page(url=url, title=title[:200], text=text[:MAX_CHARS])
+        return Page(url=url, title=title, stack=stack, problem="the page shows no text without JavaScript")
+    return Page(url=url, title=title[:200], text=text[:MAX_CHARS], stack=stack)
 
 
 def _squash(text: str) -> str:

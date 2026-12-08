@@ -127,8 +127,10 @@ class PreviewRenderer(DocxRenderer):
                 items=[PreviewContactItem(icon=i, text=t) for i, t in group],
             )
 
-    def _role_line(self, left: str, right: str, *, rest: str | None = None, indent: bool = False):
-        self._add(kind="role", style="ResumeRole", text=left, rest=rest, right=right or None)
+    def _role_line(
+        self, left: str, right: str, *, rest: str | None = None, style: str = "ResumeRole"
+    ):
+        self._add(kind="role", style=style, text=left, rest=rest, right=right or None)
 
     def _bullet(self, text: str, *, first: bool) -> None:
         self._add(kind="bullet", style="ResumeBullet", text=text)

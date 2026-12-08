@@ -145,7 +145,7 @@ function TrackDetailView({ id, onClose, onSchedule }: { id: string; onClose: () 
         </p>
         <div className="flex flex-wrap gap-1.5">
           <Button asChild size="sm" variant="brand">
-            <Link href={`/freelancing/jobs/${data.job_id}`}>
+            <Link href={`/freelancing/jobs?job=${data.job_id}`}>
               Open posting
               <ArrowRight data-icon="inline-end" />
             </Link>

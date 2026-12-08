@@ -28,7 +28,7 @@ def store(key: str, *, seen_ago: timedelta, interviewing: int) -> dict:
     now = datetime.now(UTC)
     return {
         "job": {
-            "ciphertext": key,
+            "ciphertext": f"~{key}",
             "title": TITLE,
             "description": "Build a live dashboard over our event stream.\n\nFastAPI, WebSockets, Postgres.",
             "postedOn": _upwork_time(now - timedelta(hours=3)),
@@ -78,7 +78,7 @@ async def _user(client, name: str) -> dict[str, str]:
 
 
 def test_the_store_reads_into_the_shared_columns() -> None:
-    key = "~021000000000000000001"
+    key = "021000000000000000001"
     raw = {"store": stored_view({"view": "store", "state": store(key, seen_ago=timedelta(seconds=30), interviewing=2)},
                                 datetime.now(UTC))}
     assert "applicationContext" not in raw["store"]["state"]
@@ -103,8 +103,8 @@ def test_the_store_reads_into_the_shared_columns() -> None:
 
 async def test_one_relay_tells_the_team_and_each_watcher_hears_only_their_own(client) -> None:
     alex, sam, kim = await _user(client, "Alex"), await _user(client, "Sam"), await _user(client, "Kim")
-    key = "~02" + uuid.uuid4().int.__str__()[:18]
-    url = f"https://www.upwork.com/jobs/{key}"
+    key = "02" + str(uuid.uuid4().int)[:19]
+    url = f"https://www.upwork.com/jobs/~{key}"
 
     async def report(who, **reading):
         body = {"upwork_id": key, "url": url}
@@ -174,7 +174,7 @@ async def test_one_relay_tells_the_team_and_each_watcher_hears_only_their_own(cl
 
     # A heartbeat for a posting nobody has captured is refused.
     res = await client.post(
-        "/api/v1/freelancing/watches", headers=kim, json={"upwork_id": "~02" + "9" * 18},
+        "/api/v1/freelancing/watches", headers=kim, json={"upwork_id": "02" + "9" * 19},
     )
     assert res.status_code == 404
-    assert (await client.get(f"/api/v1/freelancing/jobs/upwork/~02{'9' * 18}", headers=kim)).status_code == 404
+    assert (await client.get(f"/api/v1/freelancing/jobs/upwork/02{'9' * 19}", headers=kim)).status_code == 404

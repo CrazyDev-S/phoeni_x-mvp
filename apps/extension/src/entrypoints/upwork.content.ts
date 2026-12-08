@@ -13,7 +13,7 @@
  */
 import type { CaptureMessage, CaptureReply } from "@/lib/upwork-capture";
 import { TOKEN_KEY, UPWORK_CHECK_MS, UPWORK_PAUSED_KEY } from "@/lib/constants";
-import { fingerprint, harvest, jobKey, readsJobs, type CapturedJob } from "@/lib/upwork";
+import { fingerprint, harvest, openPosting, readsJobs, type CapturedJob } from "@/lib/upwork";
 
 declare global {
   interface Window {
@@ -35,7 +35,7 @@ const TICKING = /\b(\d+|an?)\s+(second|minute|hour)s?\s+ago\b/gi;
 
 /** A list of postings with none open over it: a search, a feed. Not a posting's own page. */
 function isList(loc: Location): boolean {
-  return readsJobs(loc) && !jobKey(loc.pathname);
+  return readsJobs(loc) && !openPosting(loc.href);
 }
 
 /** Whether this page load is a refresh this script asked for; asking clears it. */

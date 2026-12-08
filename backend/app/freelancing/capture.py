@@ -27,9 +27,8 @@ from app.models.enums import FreelanceJobType
 
 VIEWS = ("store", "detail", "tile")
 
-# "~021858964253717283346" (newer postings) or "~01" and hex (older ones).
-JOB_KEY = re.compile(r"~0[12][0-9a-f]{10,40}", re.IGNORECASE)
-JOB_URL = "https://www.upwork.com/jobs/{key}"
+# A posting's own page, from its id (the 21 digits after "~" in its address).
+JOB_URL = "https://www.upwork.com/jobs/~{key}"
 
 # Where a detail page stops describing this posting and starts on others.
 _PAGE_END = re.compile(
@@ -45,14 +44,6 @@ _PERSONAL = re.compile(
 
 _NUM = r"([\d][\d,]*(?:\.\d+)?)"
 _MONEY = rf"\$\s?{_NUM}\s*([KkMm])?"
-
-
-def job_key(text: str | None) -> str | None:
-    """The job key inside a URL or an id, lower-cased; None when there is none."""
-    if not text:
-        return None
-    match = JOB_KEY.search(text)
-    return match.group(0).lower() if match else None
 
 
 def job_url(key: str) -> str:
@@ -163,9 +154,10 @@ def _sections(view: dict) -> tuple[list[str], list[str]]:
             lines = lines[:index]
             break
     # The description is sent on its own; reading terms from it would take a
-    # sentence like "budget is $500" for the posting's own budget.
-    described = {line for line in _split(view.get("description")) if len(line) > 24}
-    lines = [line for line in lines if line not in described]
+    # sentence like "budget is $500" for the posting's own budget. A tile
+    # renders it as one run-on line, so lines are compared with spacing folded.
+    described = re.sub(r"\s+", " ", view.get("description") or "")
+    lines = [line for line in lines if len(line) <= 24 or line not in described]
     for index, line in enumerate(lines):
         if _ABOUT_CLIENT.search(line):
             return lines[:index], lines[index + 1 :]

@@ -24,6 +24,7 @@ def _shift(upper: int, lower: int, digit: int | None) -> dict[int, int]:
 _BOLD = _shift(0x1D5D4, 0x1D5EE, 0x1D7EC)
 _ITALIC = _shift(0x1D608, 0x1D622, None)
 
+_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)]+)\)")
 _HEADING = re.compile(r"^[ \t]*#{1,6}[ \t]+(.+?)[ \t#]*$", re.M)
 _BULLET = re.compile(r"^([ \t]*)[-*+][ \t]+", re.M)
 _BOLD_RUN = re.compile(r"\*\*(?=\S)([^\n]+?)(?<=\S)\*\*")
@@ -39,7 +40,9 @@ def italic(text: str) -> str:
 
 
 def from_markdown(text: str) -> str:
-    """``**x**`` → 𝘅, ``*x*`` → 𝘹, ``# x`` → a bold line, ``- x`` → ``• x``."""
+    """``**x**`` → 𝘅, ``*x*`` → 𝘹, ``# x`` → a bold line, ``- x`` → ``• x``, ``[x](url)`` → ``x (url)``."""
+    # A plain-text box shows a link only as its address, so it is written out.
+    text = _LINK.sub(lambda m: m.group(2) if m.group(1).strip() == m.group(2) else f"{m.group(1)} ({m.group(2)})", text)
     text = _HEADING.sub(lambda m: bold(m.group(1)), text)
     # Bullets before italics, so "* item" is read as a list, not emphasis.
     text = _BULLET.sub(r"\1• ", text)

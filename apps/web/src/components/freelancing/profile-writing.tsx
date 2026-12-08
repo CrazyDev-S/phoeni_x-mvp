@@ -7,20 +7,13 @@ import { Panel, PanelHead } from "@/components/panel";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  isSaved,
-  versionLabel,
-  type EducationEntry,
-  type ProfileVersion,
-  type StackBrief,
-  type WorkEntry,
-} from "@/lib/profile-writer";
+import { isSaved, versionLabel, type ProfileVersion, type StackBrief } from "@/lib/profile-writer";
 import { cn } from "@/lib/utils";
 
 /**
  * What the writer wrote that the form has no field for: the title options,
- * work history, education, portfolio plan, certification roadmap and the
- * intelligence brief behind it all. Everything copies out ready for Upwork.
+ * portfolio plan, certification roadmap and the intelligence brief behind it
+ * all. Work history and education go straight into the form's own panels.
  */
 export function ProfileWriting({
   version,
@@ -35,8 +28,6 @@ export function ProfileWriting({
   const doc = version.document;
   const tabs = [
     { key: "titles", label: "Titles", count: doc.titles?.length },
-    { key: "work", label: "Work history", count: doc.work_history?.length },
-    { key: "education", label: "Education", count: doc.education?.length },
     { key: "portfolio", label: "Portfolio plan", count: doc.portfolio_direction?.length },
     { key: "certs", label: "Cert roadmap", count: doc.cert_roadmap?.length },
     { key: "brief", label: "Brief", count: doc.brief?.stack ? 1 : 0 },
@@ -88,29 +79,6 @@ export function ProfileWriting({
             );
           })}
           {doc.title_rationale && <p className="text-muted-foreground px-3 py-2 text-xs">{doc.title_rationale}</p>}
-        </TabsContent>
-
-        <TabsContent value="work" className="divide-y">
-          {doc.work_history?.map((entry, index) => (
-            <Row key={index} copy={workText(entry)}>
-              <p className="font-medium">{[entry.company, entry.location].filter(Boolean).join(" · ")}</p>
-              <p className="text-muted-foreground text-xs">
-                {[entry.role, entry.duration, entry.employment_type].filter(Boolean).join(" · ")}
-              </p>
-              <Prose>{entry.story}</Prose>
-            </Row>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="education" className="divide-y">
-          {doc.education?.map((entry, index) => (
-            <Row key={index} copy={educationText(entry)}>
-              <p className="font-medium">{entry.school}</p>
-              <p className="text-muted-foreground text-xs">
-                {[entry.degree, entry.duration, entry.field].filter(Boolean).join(" · ")}
-              </p>
-            </Row>
-          ))}
         </TabsContent>
 
         <TabsContent value="portfolio" className="divide-y">
@@ -215,19 +183,21 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Prose({ children }: { children: string }) {
-  return <p className="pt-1 text-[13px] leading-relaxed whitespace-pre-line">{children}</p>;
-}
-
-function CopyButton({ text, className }: { text: string; className?: string }) {
+/** Copies `text`: an icon, or a small labelled button when given a `label`. */
+export function CopyButton({ text, label, className }: { text: string; label?: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
       type="button"
-      size="icon-xs"
-      variant="ghost"
-      aria-label={copied ? "Copied" : "Copy"}
-      className={cn("text-muted-foreground transition-transform active:scale-90", copied && "text-success", className)}
+      size={label ? "xs" : "icon-xs"}
+      variant={label ? "outline" : "ghost"}
+      aria-label={label ? undefined : copied ? "Copied" : "Copy"}
+      className={cn(
+        "transition-transform active:scale-90",
+        !label && "text-muted-foreground",
+        copied && "text-success",
+        className,
+      )}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
           setCopied(true);
@@ -236,16 +206,7 @@ function CopyButton({ text, className }: { text: string; className?: string }) {
       }}
     >
       {copied ? <Check /> : <Copy />}
+      {label && (copied ? "Copied" : label)}
     </Button>
   );
-}
-
-function workText(entry: WorkEntry): string {
-  const head = [entry.company, entry.location].filter(Boolean).join(" · ");
-  const meta = [entry.role, entry.duration, entry.employment_type].filter(Boolean).join("\n");
-  return [head, meta, entry.story].filter(Boolean).join("\n\n");
-}
-
-function educationText(entry: EducationEntry): string {
-  return [entry.school, entry.degree, entry.duration, entry.field].filter(Boolean).join("\n");
 }

@@ -13,7 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useGeneration } from "@/hooks/use-generation";
 import { request } from "@/lib/api";
-import type { PortfolioItem, SpecializedProfile } from "@/lib/freelancing";
+import type { EducationEntry, PortfolioItem, SpecializedProfile, WorkEntry } from "@/lib/freelancing";
 import {
   isSaved,
   versionLabel,
@@ -32,12 +32,14 @@ export interface ProfileMaterial {
   skills: string[];
   portfolio: PortfolioItem[];
   specialized_profiles: SpecializedProfile[];
+  work_history: WorkEntry[];
+  education: EducationEntry[];
   raw_profile_markdown: string | null;
 }
 
 const FIRST_PROMPT =
   "Tell it about you: stack, years of experience, country, target hourly rate, certifications (or \"none\"), " +
-  "domains, 3–5 specialties, and each role (company, title, dates, what you built, the hardest problem, the outcome).";
+  "domains and 3–5 specialties. For each role in Employment history: what you built, the hardest problem, the outcome.";
 const REFINE_PROMPT = "What to change, e.g. make the summary more technical, or: I also hold AWS SAA (2025)";
 
 /**

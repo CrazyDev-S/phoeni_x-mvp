@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { ProfileLinkFill, type FreelancerProfileDraft } from "@/components/freelancing/profile-link-fill";
+import { EducationPanel, EmploymentPanel } from "@/components/freelancing/profile-record";
 import { ProfileWriter, type ProfileMaterial } from "@/components/freelancing/profile-writer";
 import { ProfileWriting } from "@/components/freelancing/profile-writing";
 import { TagInput } from "@/components/freelancing/tag-input";
@@ -25,10 +26,12 @@ import {
   invalidateFreelancing,
   PROPOSAL_STATUS_LABEL,
   timeAgo,
+  type EducationEntry,
   type FreelancerProfile,
   type PortfolioItem,
   type Proposal,
   type SpecializedProfile,
+  type WorkEntry,
 } from "@/lib/freelancing";
 import { hasWriting, isSaved, versionLabel, type ProfileVersion } from "@/lib/profile-writer";
 import { cn } from "@/lib/utils";
@@ -42,6 +45,8 @@ interface Draft {
   skills: string[];
   portfolio: PortfolioItem[];
   specialized_profiles: SpecializedProfile[];
+  work_history: WorkEntry[];
+  education: EducationEntry[];
   upwork_profile_url: string;
   raw_profile_markdown: string;
 }
@@ -56,6 +61,8 @@ function toDraft(profile: FreelancerProfile | null): Draft {
     skills: profile?.skills ?? [],
     portfolio: profile?.portfolio ?? [],
     specialized_profiles: profile?.specialized_profiles ?? [],
+    work_history: profile?.work_history ?? [],
+    education: profile?.education ?? [],
     upwork_profile_url: profile?.upwork_profile_url ?? "",
     raw_profile_markdown: profile?.raw_profile_markdown ?? "",
   };
@@ -74,6 +81,8 @@ function fromLink(read: FreelancerProfileDraft): Partial<Draft> {
     skills: read.skills.length ? read.skills : undefined,
     portfolio: read.portfolio.length ? read.portfolio : undefined,
     specialized_profiles: read.specialized_profiles.length ? read.specialized_profiles : undefined,
+    work_history: read.work_history.length ? read.work_history : undefined,
+    education: read.education.length ? read.education : undefined,
     raw_profile_markdown: read.raw_profile_markdown ?? undefined,
   };
   return Object.fromEntries(Object.entries(found).filter(([, value]) => value !== undefined));
@@ -88,6 +97,8 @@ function material(draft: Draft): ProfileMaterial {
     skills: draft.skills,
     portfolio: draft.portfolio.filter((p) => p.title.trim()),
     specialized_profiles: draft.specialized_profiles.filter((p) => p.name.trim()),
+    work_history: draft.work_history.filter((w) => w.role.trim() || w.company.trim()),
+    education: draft.education.filter((e) => e.school.trim()),
     raw_profile_markdown: draft.raw_profile_markdown.trim() || null,
   };
 }
@@ -100,15 +111,17 @@ function fromVersion(version: ProfileVersion): Partial<Draft> {
   if (doc.summary) found.overview = doc.summary;
   if (doc.skills?.length) found.skills = doc.skills;
   if (doc.hourly_rate != null) found.hourly_rate = String(doc.hourly_rate);
+  if (doc.work_history?.length) found.work_history = doc.work_history;
+  if (doc.education?.length) found.education = doc.education;
   return found;
 }
 
 /**
  * The freelancer profile editor.
  *
- * What a proposal is written from: title, overview, rate, skills, and the
- * evidence. The free-form markdown at the end is for anything the fields do
- * not hold; the engine reads it too.
+ * What a proposal is written from: title, overview, rate, skills, employment
+ * history, education, and the evidence. The free-form markdown is for anything
+ * the fields do not hold; the engine reads it too.
  */
 export function ProfileForm({
   profile,
@@ -268,6 +281,9 @@ export function ProfileForm({
             </FormField>
 
           </Panel>
+
+          <EmploymentPanel className={glow("work_history")} value={draft.work_history} onChange={(v) => set("work_history", v)} />
+          <EducationPanel className={glow("education")} value={draft.education} onChange={(v) => set("education", v)} />
 
           <Panel className="space-y-1.5 p-3">
             <h3 className="text-[13px] font-semibold">Notes</h3>

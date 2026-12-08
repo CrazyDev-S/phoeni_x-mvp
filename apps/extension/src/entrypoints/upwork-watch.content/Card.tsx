@@ -1,7 +1,11 @@
-import { Bell, BellOff, ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Bell, BellOff, ChevronDown, LoaderCircle, RefreshCw, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { applyUrl } from "@/lib/upwork";
 import type { Watcher, WatchState } from "@/lib/upwork-watch";
+
+import { Portfolio } from "./Portfolio";
+import { ago } from "./time";
 
 export type View =
   | { kind: "loading" }
@@ -12,7 +16,15 @@ export type View =
 const HERE_MS = 5 * 60_000;
 const MINIMIZED_KEY = "watchCardMinimized";
 
-export function Card({ view, onNotify }: { view: View; onNotify: (notify: boolean) => Promise<void> }) {
+export function Card({
+  view,
+  onNotify,
+  onFindPortfolio,
+}: {
+  view: View;
+  onNotify: (notify: boolean) => Promise<void>;
+  onFindPortfolio: () => Promise<void>;
+}) {
   const [minimized, setMinimized] = useMinimized();
 
   if (view.kind === "loading") {
@@ -44,6 +56,7 @@ export function Card({ view, onNotify }: { view: View; onNotify: (notify: boolea
         minimized={minimized}
         onMinimize={setMinimized}
         onNotify={onNotify}
+        onFindPortfolio={onFindPortfolio}
       />
     </div>
   );
@@ -56,6 +69,7 @@ function Watching({
   minimized,
   onMinimize,
   onNotify,
+  onFindPortfolio,
 }: {
   state: WatchState;
   refreshing?: boolean;
@@ -63,6 +77,7 @@ function Watching({
   minimized: boolean;
   onMinimize: (minimized: boolean) => void;
   onNotify: (notify: boolean) => Promise<void>;
+  onFindPortfolio: () => Promise<void>;
 }) {
   const now = useNow();
   const [pending, setPending] = useState<boolean | null>(null);
@@ -116,6 +131,8 @@ function Watching({
         <Stat label="Hired" value={state.activity.total_hired} />
       </dl>
 
+      <Portfolio state={state} now={now} onFind={onFindPortfolio} />
+
       <footer className="foot">
         <button
           type="button"
@@ -132,6 +149,12 @@ function Watching({
         <Faces watchers={others} />
       </footer>
       {problem && <p className="problem">{problem}</p>}
+      {/* A new tab, so this one keeps watching the client while you apply. */}
+      <a className="apply" href={applyUrl(state.upwork_id)} target="_blank" rel="noreferrer">
+        <Send />
+        Apply on Upwork
+        <ArrowUpRight className="apply-out" />
+      </a>
     </section>
   );
 }
@@ -183,16 +206,6 @@ function Beacon({ here }: { here: boolean }) {
 function initials(name: string): string {
   const parts = name.split(/[\s._-]+/).filter(Boolean);
   return ((parts[0]?.[0] ?? "?") + (parts[1]?.[0] ?? "")).toUpperCase();
-}
-
-function ago(at: number, now: number): string {
-  const seconds = Math.max(0, Math.round((now - at) / 1000));
-  if (seconds < 10) return "just now";
-  if (seconds < 60) return `${seconds}s ago`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
 /** Ticks every second, so "12s ago" counts up while the card is on screen. */

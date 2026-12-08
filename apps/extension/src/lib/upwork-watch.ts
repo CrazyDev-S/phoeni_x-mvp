@@ -13,10 +13,14 @@
  * keeps the watch, its alerts and its place as relay.
  *
  * Every call is one short request (a refresh waits at most ~20s for Upwork's
- * frame), which a service worker finishes well inside its lifetime.
+ * frame), which a service worker finishes well inside its lifetime. A related-
+ * portfolio search takes minutes, so it runs on the server's worker: starting
+ * it is one POST, and the card's heartbeats show it until the list lands.
  */
 import { api, ApiError } from "./api";
-import { jobKeyOf, readUpworkJob } from "./upwork-store";
+import type { Portfolio, PortfolioSearch } from "./portfolio";
+import { jobKey, openPosting } from "./upwork";
+import { readUpworkJob } from "./upwork-store";
 
 export interface Watcher {
   name: string;
@@ -49,6 +53,9 @@ export interface WatchState {
     total_hired?: number;
   };
   events: WatchEvent[];
+  /** The posting's related portfolio, shown on the card; see `lib/portfolio`. */
+  portfolio: Portfolio | null;
+  portfolio_search: PortfolioSearch | null;
 }
 
 interface TeamAlert extends Omit<WatchEvent, "kind"> {
@@ -70,7 +77,9 @@ export type ReadMode = "page" | "fresh" | "none";
 
 export type WatchMessage =
   | { type: "watch:report"; key: string; url: string; read: ReadMode }
-  | { type: "watch:notify"; key: string; jobId: string; notify: boolean };
+  | { type: "watch:notify"; key: string; jobId: string; notify: boolean }
+  // Start a related-portfolio search (it runs on the server), then a heartbeat that shows it running.
+  | { type: "watch:portfolio"; key: string; url: string; jobId: string };
 
 export type WatchReply =
   | { ok: true; state: WatchState }
@@ -109,7 +118,7 @@ export function installWatch(): void {
   chrome.notifications.onClicked.addListener((id) => void openFrom(id));
 
   chrome.tabs.onUpdated.addListener((tabId, change) => {
-    if (change.url) void moved(tabId, jobKeyOf(change.url));
+    if (change.url) void moved(tabId, openPosting(change.url));
   });
   chrome.tabs.onRemoved.addListener((tabId) => void moved(tabId, null));
 
@@ -130,6 +139,12 @@ async function handle(message: WatchMessage, tab: chrome.tabs.Tab): Promise<Watc
         method: "PATCH",
         body: JSON.stringify({ notify: message.notify }),
       });
+      await shareWithTabs(message.key, state, tabId);
+      return { ok: true, state };
+    }
+    if (message.type === "watch:portfolio") {
+      await api(`/api/v1/freelancing/jobs/${message.jobId}/portfolio`, { method: "POST" });
+      const state = await report({ type: "watch:report", key: message.key, url: message.url, read: "none" }, tab);
       await shareWithTabs(message.key, state, tabId);
       return { ok: true, state };
     }
@@ -258,9 +273,9 @@ async function openFrom(id: string): Promise<void> {
     await chrome.windows.update(windowId, { focused: true }).catch(() => undefined);
   } else if (kind === "team") {
     const url = rest[0];
-    const key = url.match(/~0[12][0-9a-f]{10,40}/i)?.[0].toLowerCase();
+    const key = jobKey(url);
     const open = key
-      ? (await chrome.tabs.query({ url: UPWORK_TABS })).find((tab) => tab.url?.toLowerCase().includes(key))
+      ? (await chrome.tabs.query({ url: UPWORK_TABS })).find((tab) => openPosting(tab.url) === key)
       : undefined;
     if (open?.id !== undefined) {
       await chrome.tabs.update(open.id, { active: true });

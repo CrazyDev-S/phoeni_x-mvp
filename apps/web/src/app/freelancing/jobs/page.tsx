@@ -1,21 +1,24 @@
 "use client";
 
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bookmark, BookmarkPlus, ChevronDown, ExternalLink, Puzzle, RotateCcw, SearchX, Star, X } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bookmark, BookmarkPlus, CheckCheck, ExternalLink, Inbox, Puzzle, RotateCcw, SearchX, Star, X } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { ActiveFilters } from "@/components/freelancing/active-filters";
+import { useJobDelete } from "@/components/freelancing/job-actions";
 import { JobFilters } from "@/components/freelancing/job-filters";
 import { JobList } from "@/components/freelancing/job-list";
+import { JobPanel, useDocked } from "@/components/freelancing/job-panel";
 import { JobToolbar } from "@/components/freelancing/job-toolbar";
 import { UpworkRefresh } from "@/components/freelancing/upwork-refresh";
 import { FormField } from "@/components/form-field";
 import { PageHero } from "@/components/page-hero";
+import { PAGE_SIZES, pageCount, Pager } from "@/components/pager";
 import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import { ChipCount } from "@/components/ui/chip";
@@ -33,36 +36,43 @@ import {
   invalidateFreelancing,
   isFiltered,
   toFilterBody,
-  type JobCard as JobCardData,
+  type JobCard,
   type JobFilter,
+  type JobPage,
   type Page,
   type SavedSearch,
 } from "@/lib/freelancing";
+import { cn } from "@/lib/utils";
 
 type Tab = "all" | "focused";
 
-const PAGE_SIZE = 50;
 // The shared list grows while people browse Upwork; this is how often it is re-read.
 const REFRESH_MS = 60_000;
-// The filter survives opening a posting and coming back. Session only.
-const REMEMBER_KEY = "phoenix.jobs.filter";
+// The filter and the page survive opening a posting and coming back. Session only.
+const FILTER_KEY = "phoenix.jobs.filter";
+const PAGE_KEY = "phoenix.jobs.page";
+// How many rows a page holds is a lasting preference.
+const PAGE_SIZE_KEY = "phoenix.jobs.page-size";
 
-function recall(): JobFilter {
+function read<T>(storage: () => Storage, key: string, parse: (raw: string) => T, fallback: T): T {
   try {
-    const raw = sessionStorage.getItem(REMEMBER_KEY);
-    return raw ? { ...EMPTY_FILTER, ...(JSON.parse(raw) as Partial<JobFilter>) } : EMPTY_FILTER;
+    const raw = storage().getItem(key);
+    return raw ? parse(raw) : fallback;
   } catch {
-    return EMPTY_FILTER;
+    return fallback;
   }
 }
 
-function remember(filter: JobFilter) {
+function write(storage: () => Storage, key: string, value: unknown) {
   try {
-    sessionStorage.setItem(REMEMBER_KEY, JSON.stringify(filter));
+    storage().setItem(key, typeof value === "string" ? value : JSON.stringify(value));
   } catch {
-    // Storage blocked: the filter still works, it is just not kept.
+    // Storage blocked: everything still works, it is just not kept.
   }
 }
+
+const session = () => sessionStorage;
+const local = () => localStorage;
 
 export default function JobsPage() {
   return (
@@ -74,44 +84,64 @@ export default function JobsPage() {
 
 function Jobs() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
+  const docked = useDocked();
+  const deleteJob = useJobDelete();
   const tab: Tab = searchParams.get("tab") === "focused" ? "focused" : "all";
+  const selectedId = searchParams.get("job");
 
-  const [filter, setFilter] = useState<JobFilter>(EMPTY_FILTER);
+  const [filter, setFilterState] = useState<JobFilter>(EMPTY_FILTER);
+  const [page, setPage] = useState(1);
+  const [focusedPage, setFocusedPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(50);
   const [restored, setRestored] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveName, setSaveName] = useState("");
 
   useEffect(() => {
-    setFilter(recall());
+    setFilterState(read(session, FILTER_KEY, (raw) => ({ ...EMPTY_FILTER, ...(JSON.parse(raw) as Partial<JobFilter>) }), EMPTY_FILTER));
+    setPage(read(session, PAGE_KEY, (raw) => Math.max(1, Number(raw) || 1), 1));
+    setPageSize(read(local, PAGE_SIZE_KEY, (raw) => (PAGE_SIZES as readonly number[]).includes(Number(raw)) ? Number(raw) : 50, 50));
     setRestored(true);
   }, []);
   useEffect(() => {
-    if (restored) remember(filter);
-  }, [filter, restored]);
+    if (!restored) return;
+    write(session, FILTER_KEY, filter);
+    write(session, PAGE_KEY, String(page));
+  }, [filter, page, restored]);
+
+  // A new filter is a new list: it starts on its first page.
+  const setFilter = (next: JobFilter) => {
+    setFilterState(next);
+    setPage(1);
+  };
 
   // Typing settles before the list is asked; picks and toggles barely wait.
   const asked = useDebounced(filter, 250);
   const body = toFilterBody(asked);
 
-  const list = useInfiniteQuery({
-    queryKey: ["freelancing", "jobs", "list", body],
-    queryFn: ({ pageParam }) =>
-      request<Page<JobCardData>>("/api/v1/freelancing/jobs/search", {
+  const list = useQuery({
+    queryKey: ["freelancing", "jobs", "list", body, page, pageSize],
+    queryFn: () =>
+      request<JobPage>("/api/v1/freelancing/jobs/search", {
         method: "POST",
-        body: JSON.stringify({ ...body, limit: PAGE_SIZE, offset: pageParam }),
+        body: JSON.stringify({ ...body, limit: pageSize, offset: (page - 1) * pageSize }),
       }),
-    initialPageParam: 0,
-    getNextPageParam: (last) => (last.offset + last.items.length < last.total ? last.offset + last.items.length : undefined),
     placeholderData: keepPreviousData,
     refetchInterval: REFRESH_MS,
     enabled: restored && tab === "all",
   });
   const focused = useQuery({
-    queryKey: ["freelancing", "jobs", "focused"],
-    queryFn: () => request<Page<JobCardData>>("/api/v1/freelancing/jobs?focused=true&limit=200"),
+    queryKey: ["freelancing", "jobs", "focused", focusedPage, pageSize],
+    queryFn: () =>
+      request<Page<JobCard>>(
+        `/api/v1/freelancing/jobs?focused=true&limit=${pageSize}&offset=${(focusedPage - 1) * pageSize}`,
+      ),
+    placeholderData: keepPreviousData,
+    enabled: restored,
   });
   const saved = useQuery({
     queryKey: ["freelancing", "jobs", "saved-searches"],
@@ -135,145 +165,296 @@ function Jobs() {
     mutationFn: (id: string) => request(`/api/v1/freelancing/jobs/saved-searches/${id}`, { method: "DELETE" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["freelancing", "jobs", "saved-searches"] }),
   });
+  const readAll = useMutation({
+    mutationFn: () =>
+      request<{ read: number }>("/api/v1/freelancing/jobs/read-all", { method: "POST", body: JSON.stringify(body) }),
+    onSuccess: ({ read: count }) => {
+      toast.success(count ? `Marked ${count.toLocaleString()} ${count === 1 ? "job" : "jobs"} read` : "Nothing unread here");
+      queryClient.invalidateQueries({ queryKey: ["freelancing", "jobs"] });
+    },
+  });
 
-  const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
-  const total = list.data?.pages[0]?.total ?? 0;
+  // The tab on screen, as one shape: its rows, its page, and how to turn it.
+  const view =
+    tab === "all"
+      ? { rows: list.data?.items ?? [], total: list.data?.total ?? 0, page, setPage, query: list }
+      : { rows: focused.data?.items ?? [], total: focused.data?.total ?? 0, page: focusedPage, setPage: setFocusedPage, query: focused };
+  const pages = pageCount(view.total, pageSize);
+  const unread = list.data?.unread ?? 0;
   const filtered = isFiltered(filter);
-  const focusedRows = focused.data?.items ?? [];
   const refresh = () => invalidateFreelancing(queryClient);
 
+  // A list that shrank under the page it was on (deletes, a teammate's hides) lands on its new last page.
+  const { setPage: turnTo } = view;
+  const settled = view.query.data && !view.query.isPlaceholderData;
+  useEffect(() => {
+    if (settled && view.page > pages) turnTo(pages);
+  }, [settled, view.page, pages, turnTo]);
+
+  // --- the open posting -------------------------------------------------------------
+
+  const select = useCallback(
+    (id: string | null) => {
+      // The address carries it, so a link can open it and a reload keeps it.
+      const params = new URLSearchParams(window.location.search);
+      if (id) params.set("job", id);
+      else params.delete("job");
+      const query = params.toString();
+      window.history.replaceState(null, "", query ? `${pathname}?${query}` : pathname);
+    },
+    [pathname],
+  );
+
+  const index = view.rows.findIndex((row) => row.id === selectedId);
+  // Where the open posting last sat. Read under "Unread only", or hidden, it
+  // leaves the list - and its old place then holds the one after it.
+  const [seen, setSeen] = useState<{ id: string; index: number } | null>(null);
+  if (selectedId && index >= 0 && (seen?.id !== selectedId || seen.index !== index)) {
+    setSeen({ id: selectedId, index });
+  }
+  const neighbour = (direction: 1 | -1): JobCard | undefined => {
+    if (index >= 0) return view.rows[index + direction];
+    const was = seen?.id === selectedId ? seen.index : null;
+    if (was === null) return direction > 0 ? view.rows[0] : undefined;
+    return view.rows[direction > 0 ? was : was - 1];
+  };
+
+  // Walking off either end of a page turns it and opens the job at the edge it arrived at.
+  const [edge, setEdge] = useState<"first" | "last" | null>(null);
+  const step = (direction: 1 | -1) => {
+    const next = neighbour(direction);
+    if (next) return select(next.id);
+    if (direction > 0 && view.page < pages) {
+      setEdge("first");
+      view.setPage(view.page + 1);
+    } else if (direction < 0 && view.page > 1) {
+      setEdge("last");
+      view.setPage(view.page - 1);
+    }
+  };
+  const arrived = edge && settled ? (edge === "first" ? view.rows[0] : view.rows.at(-1)) : undefined;
+  useEffect(() => {
+    if (!arrived) return;
+    select(arrived.id);
+    setEdge(null);
+  }, [arrived, select]);
+
+  // Keep the open row in sight as J and K walk past the fold.
+  useEffect(() => {
+    if (selectedId) document.querySelector(`[data-job-row="${selectedId}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [selectedId]);
+
+  const remove = (job: JobCard) => {
+    if (job.id === selectedId) select((neighbour(1) ?? neighbour(-1))?.id ?? null);
+    deleteJob(job);
+  };
+
+  const turnPage = (next: number) => {
+    view.setPage(next);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const resize = (size: number) => {
+    // Keep the first row on screen where it was in the new paging.
+    view.setPage(Math.floor(((view.page - 1) * pageSize) / size) + 1);
+    setPageSize(size);
+    write(local, PAGE_SIZE_KEY, String(size));
+  };
+
+  const open = Boolean(selectedId);
+  const pager = (
+    <Pager
+      page={view.page}
+      pageSize={pageSize}
+      total={view.total}
+      busy={view.query.isFetching}
+      onPage={turnPage}
+      onPageSize={resize}
+    />
+  );
+  const listProps = {
+    selectedId,
+    compact: open && docked,
+    onOpen: (job: JobCard) => select(job.id === selectedId ? null : job.id),
+    onChange: refresh,
+    onHidden: refresh,
+    onDelete: remove,
+  };
+
   return (
-    <div className="space-y-3">
-      <PageHero
-        title="Jobs"
-        actions={
-          <Tabs
-            value={tab}
-            onValueChange={(value) =>
-              router.replace(value === "focused" ? "/freelancing/jobs?tab=focused" : "/freelancing/jobs", { scroll: false })
-            }
-          >
-            <TabsList>
-              <TabsTrigger value="all">All jobs</TabsTrigger>
-              <TabsTrigger value="focused" className="gap-1.5">
-                <Star className="size-3.5" />
-                Focused
-                {focusedRows.length > 0 && <ChipCount className="bg-foreground/10">{focusedRows.length}</ChipCount>}
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-        }
-      />
+    <div className="flex items-start gap-3">
+      <div className="min-w-0 flex-1 space-y-3">
+        <PageHero
+          title="Jobs"
+          actions={
+            <Tabs
+              value={tab}
+              onValueChange={(value) =>
+                router.replace(value === "focused" ? "/freelancing/jobs?tab=focused" : "/freelancing/jobs", { scroll: false })
+              }
+            >
+              <TabsList>
+                <TabsTrigger value="all">All jobs</TabsTrigger>
+                <TabsTrigger value="focused" className="gap-1.5">
+                  <Star className="size-3.5" />
+                  Focused
+                  {(focused.data?.total ?? 0) > 0 && <ChipCount className="bg-foreground/10">{focused.data?.total}</ChipCount>}
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          }
+        />
 
-      {tab === "focused" ? (
-        focused.isLoading ? (
-          <ListSkeleton />
-        ) : !focusedRows.length ? (
-          <Panel>
-            <EmptyState icon={<Star />} title="Nothing focused yet. Star a posting to track it." />
-          </Panel>
-        ) : (
-          <JobList jobs={focusedRows} onChange={refresh} onHidden={refresh} />
-        )
-      ) : (
-        <>
-          <JobToolbar value={filter} onChange={setFilter} onOpenFilters={() => setFiltersOpen(true)} />
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(saved.data ?? []).map((s) => (
-              <span key={s.id} className="bg-card inline-flex h-6 max-w-xs items-center rounded-md border pl-2 text-xs font-medium">
-                <button
-                  type="button"
-                  className="inline-flex min-w-0 items-center gap-1 hover:underline"
-                  title={s.name}
-                  onClick={() => setFilter(fromSavedParams(s.params))}
-                >
-                  <Bookmark className="text-brand-ink size-3 shrink-0" />
-                  <span className="truncate">{s.name}</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Delete saved search ${s.name}`}
-                  className="text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center"
-                  onClick={() => deleteSaved.mutate(s.id)}
-                >
-                  <X className="size-3" />
-                </button>
-              </span>
-            ))}
-            <Button size="xs" variant="outline" onClick={() => setSaving(true)} disabled={!filtered}>
-              <BookmarkPlus />
-              Save search
-            </Button>
-            <ActiveFilters value={filter} onChange={setFilter} />
-            <div className="ml-auto flex items-center gap-2">
-              {list.data && (
-                <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs tabular-nums">
-                  {list.isFetching && <Spinner className="size-3" />}
-                  {rows.length < total ? `${rows.length.toLocaleString()} of ${total.toLocaleString()}` : total.toLocaleString()}{" "}
-                  {total === 1 ? "job" : "jobs"}
-                </span>
-              )}
-              <UpworkRefresh onRefresh={() => list.refetch()} />
-            </div>
-          </div>
-
-          {list.error && <ErrorAlert title="Could not load jobs">{(list.error as Error).message}</ErrorAlert>}
-
-          {!list.data ? (
+        {tab === "focused" ? (
+          !focused.data ? (
             <ListSkeleton />
-          ) : !rows.length ? (
+          ) : !view.rows.length ? (
             <Panel>
-              {filtered ? (
-                <EmptyState
-                  icon={<SearchX />}
-                  title="Nothing matches. Loosen a filter."
-                  action={
-                    <Button size="sm" variant="outline" onClick={() => setFilter(EMPTY_FILTER)}>
-                      <RotateCcw />
-                      Reset filters
-                    </Button>
-                  }
-                />
-              ) : (
-                <EmptyState
-                  icon={<Puzzle />}
-                  title="No Upwork jobs yet"
-                  description="Browse Upwork with the PhoeniX extension on. Every posting you scroll past or open lands here, for the whole team."
-                  action={
-                    <div className="flex flex-wrap justify-center gap-2">
-                      <Button asChild size="sm" variant="brand">
-                        <Link href="/settings?tab=extension">
-                          <Puzzle />
-                          Get the extension
-                        </Link>
-                      </Button>
-                      <Button asChild size="sm" variant="outline">
-                        <a href="https://www.upwork.com/nx/find-work/" target="_blank" rel="noreferrer">
-                          <ExternalLink />
-                          Open Upwork
-                        </a>
-                      </Button>
-                    </div>
-                  }
-                />
-              )}
+              <EmptyState icon={<Star />} title="Nothing focused yet. Star a posting to track it." />
             </Panel>
           ) : (
             <>
-              <JobList jobs={rows} onChange={refresh} onHidden={refresh} />
-              {list.hasNextPage && (
-                <div className="flex justify-center">
-                  <Button variant="outline" onClick={() => list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-                    {list.isFetchingNextPage && <Spinner />}
-                    Load more
-                    {!list.isFetchingNextPage && <ChevronDown />}
-                  </Button>
-                </div>
-              )}
+              <JobList jobs={view.rows} {...listProps} />
+              {pager}
             </>
-          )}
-        </>
+          )
+        ) : (
+          <>
+            <JobToolbar value={filter} onChange={setFilter} onOpenFilters={() => setFiltersOpen(true)} />
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(saved.data ?? []).map((s) => (
+                <span key={s.id} className="bg-card inline-flex h-6 max-w-xs items-center rounded-md border pl-2 text-xs font-medium">
+                  <button
+                    type="button"
+                    className="inline-flex min-w-0 items-center gap-1 hover:underline"
+                    title={s.name}
+                    onClick={() => setFilter(fromSavedParams(s.params))}
+                  >
+                    <Bookmark className="text-brand-ink size-3 shrink-0" />
+                    <span className="truncate">{s.name}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete saved search ${s.name}`}
+                    className="text-muted-foreground hover:text-foreground grid size-6 shrink-0 place-items-center"
+                    onClick={() => deleteSaved.mutate(s.id)}
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ))}
+              <Button size="xs" variant="outline" onClick={() => setSaving(true)} disabled={!filtered}>
+                <BookmarkPlus />
+                Save search
+              </Button>
+              <ActiveFilters value={filter} onChange={setFilter} />
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+                {list.data && (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={filter.unread_only}
+                      title={filter.unread_only ? "Show read jobs too" : "Show only jobs you have not opened"}
+                      onClick={() => setFilter({ ...filter, unread_only: !filter.unread_only })}
+                      className={cn(
+                        "inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-xs font-medium tabular-nums transition-all active:scale-95",
+                        filter.unread_only
+                          ? "border-brand/40 bg-brand-soft text-brand-ink"
+                          : "bg-card text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <span className={cn("size-1.5 rounded-full transition-colors", unread ? "bg-brand" : "bg-muted-foreground/40")} />
+                      {unread.toLocaleString()} unread
+                    </button>
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      disabled={!unread || readAll.isPending}
+                      onClick={() => readAll.mutate()}
+                      title="Every job this filter matches, on every page"
+                    >
+                      <CheckCheck />
+                      Mark all read
+                    </Button>
+                    <Pager compact page={page} pageSize={pageSize} total={view.total} busy={list.isFetching} onPage={turnPage} />
+                  </>
+                )}
+                <UpworkRefresh onRefresh={() => list.refetch()} />
+              </div>
+            </div>
+
+            {list.error && <ErrorAlert title="Could not load jobs">{(list.error as Error).message}</ErrorAlert>}
+
+            {!list.data ? (
+              <ListSkeleton />
+            ) : !view.rows.length ? (
+              <Panel>
+                {filter.unread_only ? (
+                  <EmptyState
+                    icon={<Inbox />}
+                    title="All caught up. Nothing unread here."
+                    action={
+                      <Button size="sm" variant="outline" onClick={() => setFilter({ ...filter, unread_only: false })}>
+                        Show read jobs too
+                      </Button>
+                    }
+                  />
+                ) : filtered ? (
+                  <EmptyState
+                    icon={<SearchX />}
+                    title="Nothing matches. Loosen a filter."
+                    action={
+                      <Button size="sm" variant="outline" onClick={() => setFilter(EMPTY_FILTER)}>
+                        <RotateCcw />
+                        Reset filters
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <EmptyState
+                    icon={<Puzzle />}
+                    title="No Upwork jobs yet"
+                    description="Browse Upwork with the PhoeniX extension on. Every posting you scroll past or open lands here, for the whole team."
+                    action={
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <Button asChild size="sm" variant="brand">
+                          <Link href="/settings?tab=extension">
+                            <Puzzle />
+                            Get the extension
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                          <a href="https://www.upwork.com/nx/find-work/" target="_blank" rel="noreferrer">
+                            <ExternalLink />
+                            Open Upwork
+                          </a>
+                        </Button>
+                      </div>
+                    }
+                  />
+                )}
+              </Panel>
+            ) : (
+              <>
+                <JobList jobs={view.rows} {...listProps} />
+                {pager}
+              </>
+            )}
+          </>
+        )}
+      </div>
+
+      {selectedId && (
+        <JobPanel
+          jobId={selectedId}
+          card={index >= 0 ? view.rows[index] : undefined}
+          position={index >= 0 ? { index: (view.page - 1) * pageSize + index + 1, total: view.total } : undefined}
+          canPrev={Boolean(neighbour(-1)) || view.page > 1}
+          canNext={Boolean(neighbour(1)) || view.page < pages}
+          onStep={step}
+          onClose={() => select(null)}
+          onDelete={remove}
+        />
       )}
 
       <Sheet open={filtersOpen} onOpenChange={setFiltersOpen}>
@@ -293,13 +474,13 @@ function Jobs() {
               Reset all
             </Button>
             <Button variant="brand" onClick={() => setFiltersOpen(false)}>
-              Show {total.toLocaleString()} {total === 1 ? "job" : "jobs"}
+              Show {(list.data?.total ?? 0).toLocaleString()} {list.data?.total === 1 ? "job" : "jobs"}
             </Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
 
-      <Dialog open={saving} onOpenChange={(open) => !open && setSaving(false)}>
+      <Dialog open={saving} onOpenChange={(next) => !next && setSaving(false)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Save this search</DialogTitle>

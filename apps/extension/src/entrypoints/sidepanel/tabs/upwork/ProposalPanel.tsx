@@ -1,12 +1,25 @@
-import { ExternalLink, MessageCircleQuestion, Sparkles, Square, WandSparkles } from "lucide-react";
+import {
+  ExternalLink,
+  FileSignature,
+  FolderSearch,
+  Mail,
+  MessageCircleQuestion,
+  RotateCcw,
+  Sparkles,
+  Square,
+  WandSparkles,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, stopGeneration, waitForGeneration, wasStopped } from "@/lib/api";
+import { Spinner } from "@/components/ui/spinner";
+import { usePicks } from "@/lib/portfolio";
 import { cn } from "@/lib/utils";
 import { Section } from "../../chrome-shell";
 import { ErrorNote, PanelField, Progress } from "../../components";
@@ -14,6 +27,21 @@ import { CopyButton } from "../apply/copy-button";
 import type { PostingDetail } from "./Posting";
 
 const PROPOSALS = "/api/v1/freelancing/proposals";
+const NO_PROFILE = "__none";
+
+/** Upwork's cover letter, or an email to the client. */
+type Kind = "proposal" | "email";
+
+const PROMPT: Record<Kind, { first: string; revise: string }> = {
+  proposal: {
+    first: "Optional: what to lead with. A link here is read first.",
+    revise: "What to change: shorter, lead with the multiplayer build…",
+  },
+  email: {
+    first: "Optional: who it's to and what to lead with, e.g. To Irene, irene@acme.com. A link here is read first.",
+    revise: "What to change: punchier subject, warmer hook, greet Irene…",
+  },
+};
 
 interface Answer {
   question: string;
@@ -23,11 +51,13 @@ interface Answer {
 /** The slice of `ProposalOut` the panel shows. The letter is stored as pasted: Unicode-styled, not markdown. */
 interface Proposal {
   id: string;
+  kind: Kind;
   profile_id: string | null;
   bid_type: "hourly" | "fixed" | null;
   bid_amount: number | null;
   bid_currency: string | null;
   connects_estimate: number | null;
+  subject: string;
   cover_letter_markdown: string;
   answers: Answer[];
   version_id: string | null;
@@ -77,23 +107,32 @@ function terms(p: Proposal): string {
 }
 
 /**
- * This user's proposal for the open posting, written without leaving Upwork:
- * a first draft from the posting and a profile, then revisions by instruction.
- * The letter and each screening answer copy straight into Upwork's form.
+ * This user's proposal or email for the open posting, written without leaving
+ * Upwork: a first draft from the posting (and a profile, when one is picked),
+ * then revisions by instruction. The letter and each screening answer copy
+ * straight into Upwork's form; an email's subject and body into the mail app.
  *
  * The writer runs on the server, so leaving the posting stops following the
  * run, not the run; coming back picks it up again.
+ *
+ * Portfolio links picked on the posting's watch card on Upwork are cited by the
+ * next version, exactly those, as products like the client's.
  */
 export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUrl: string }) {
+  const [references, setReferences] = usePicks(job.id);
   // undefined while loading; null when there is none yet.
   const [proposal, setProposal] = useState<Proposal | null | undefined>(undefined);
   const [versions, setVersions] = useState<Version[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  const [profileId, setProfileId] = useState("");
+  const [kind, setKind] = useState<Kind>("proposal");
+  const [profileId, setProfileId] = useState(NO_PROFILE);
   const [instruction, setInstruction] = useState("");
   const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [arrived, setArrived] = useState(false);
+  const [regenningAnswer, setRegenningAnswer] = useState<number | null>(null);
+  // Local overrides for regenerated answers so the user can copy them before saving.
+  const [regenAnswers, setRegenAnswers] = useState<Record<number, string>>({});
   const following = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
 
@@ -137,18 +176,23 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
     [reload],
   );
 
+  // Each form keeps its own draft for the posting; switching shows that one.
   useEffect(() => {
     let live = true;
+    setProposal(undefined);
+    setVersions([]);
+    setRun(null);
+    setError(null);
     void (async () => {
       try {
         const [mine, profs] = await Promise.all([
-          api<{ items: Proposal[] }>(`${PROPOSALS}?job_id=${job.id}&limit=1`),
+          api<{ items: Proposal[] }>(`${PROPOSALS}?job_id=${job.id}&kind=${kind}&limit=1`),
           api<Profile[]>("/api/v1/freelancing/profiles"),
         ]);
         if (!live) return;
         const latest = mine.items[0] ?? null;
         setProfiles(profs);
-        setProfileId(latest?.profile_id ?? (profs.find((p) => p.is_default) ?? profs[0])?.id ?? "");
+        setProfileId(latest?.profile_id ?? NO_PROFILE);
         setProposal(latest);
         if (!latest) return;
         const running = await reload(latest.id);
@@ -163,7 +207,7 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
       live = false;
       following.current?.abort();
     };
-  }, [job.id, reload, follow]);
+  }, [job.id, kind, reload, follow]);
 
   useEffect(() => {
     if (!arrived) return;
@@ -175,8 +219,12 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
   const letter = proposal?.cover_letter_markdown.trim() ? proposal : null;
   const active = letter ? versions.find((v) => v.id === letter.version_id) : undefined;
   const questions = active?.document.questions ?? [];
-  const answers = letter?.answers.filter((a) => a.answer.trim()) ?? [];
-  const ready = !run && (letter ? instruction.trim().length > 0 : true);
+  // All answers with any local regeneration overrides applied.
+  const allAnswers = (letter?.answers ?? []).map((a, i) => ({ ...a, answer: regenAnswers[i] ?? a.answer }));
+  const answers = allAnswers.filter((a) => a.answer.trim());
+  // Picked links alone are reason enough to revise: the server words the instruction.
+  const ready = !run && (letter ? instruction.trim().length > 0 || references.length > 0 : true);
+  const email = kind === "email";
 
   async function write() {
     if (!ready) return;
@@ -187,11 +235,15 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
         method: "POST",
         body: JSON.stringify({
           job_id: job.id,
-          profile_id: profileId || null,
+          kind,
+          profile_id: profileId === NO_PROFILE ? null : profileId,
           proposal_id: proposal?.id ?? null,
           based_on_id: letter?.version_id ?? null,
-          current: letter ? { cover_letter_markdown: letter.cover_letter_markdown, answers: letter.answers } : null,
+          current: letter
+            ? { subject: letter.subject, cover_letter_markdown: letter.cover_letter_markdown, answers: letter.answers }
+            : null,
           instruction: instruction.trim() || null,
+          references,
         }),
       });
       void follow(queued.id, queued.proposal_id);
@@ -216,9 +268,29 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
     });
   }
 
+  async function regenAnswer(index: number) {
+    if (!letter || regenningAnswer !== null) return;
+    setRegenningAnswer(index);
+    setError(null);
+    try {
+      const result = await api<{ answer: string; question: string }>(
+        `${PROPOSALS}/${letter.id}/answer`,
+        {
+          method: "POST",
+          body: JSON.stringify({ question_index: index, version_id: letter.version_id }),
+        },
+      );
+      setRegenAnswers((prev) => ({ ...prev, [index]: result.answer }));
+    } catch (e) {
+      setError(message(e, "Could not regenerate the answer. Try again."));
+    } finally {
+      setRegenningAnswer(null);
+    }
+  }
+
   return (
     <Section
-      title="Proposal"
+      title={email ? "Email" : "Proposal"}
       action={
         proposal && (
           <a
@@ -233,6 +305,19 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
         )
       }
     >
+      <Tabs value={kind} onValueChange={(v) => setKind(v as Kind)}>
+        <TabsList className="w-full" aria-label="What to write">
+          <TabsTrigger value="proposal" className="text-xs">
+            <FileSignature />
+            Proposal
+          </TabsTrigger>
+          <TabsTrigger value="email" className="text-xs">
+            <Mail />
+            Email
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
       {proposal === undefined ? (
         <Skeleton className="h-28 w-full rounded-xl" />
       ) : (
@@ -242,15 +327,24 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
               key={letter.version_id ?? "letter"}
               className={cn("space-y-2", arrived && "animate-in fade-in-0 slide-in-from-bottom-2 duration-500")}
             >
+              {email && letter.subject && <Writing title="Subject" text={letter.subject} copyLabel="subject" />}
               <Writing
-                title={active ? `Cover letter · ${versionLabel(active)}` : "Cover letter"}
+                title={[email ? "Email" : "Cover letter", active && versionLabel(active)].filter(Boolean).join(" · ")}
                 text={letter.cover_letter_markdown}
-                copyLabel="cover letter"
+                copyLabel={email ? "email" : "cover letter"}
                 note={terms(letter)}
                 glow={arrived}
+                rich={email}
               />
-              {answers.map((a, i) => (
-                <Writing key={i} title={a.question} text={a.answer} copyLabel={`answer ${i + 1}`} />
+              {allAnswers.map((a, i) => (
+                <Writing
+                  key={i}
+                  title={`Q${i + 1}: ${a.question}`}
+                  text={a.answer}
+                  copyLabel={`answer ${i + 1}`}
+                  onRegen={() => void regenAnswer(i)}
+                  regenning={regenningAnswer === i}
+                />
               ))}
             </div>
           )}
@@ -277,14 +371,17 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
 
           <Card className="py-0">
             <CardContent className="space-y-2.5 p-3">
-              {!letter && profiles.length > 1 && (
-                <PanelField label="Profile">
+              {!letter && profiles.length > 0 && (
+                <PanelField label="Write as">
                   {(control) => (
                     <Select value={profileId} onValueChange={setProfileId} disabled={Boolean(run)}>
                       <SelectTrigger {...control} size="sm" className="w-full text-xs">
-                        <SelectValue placeholder="Pick a profile" />
+                        <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value={NO_PROFILE} className="text-xs">
+                          No profile
+                        </SelectItem>
                         {profiles.map((p) => (
                           <SelectItem key={p.id} value={p.id} className="text-xs">
                             {p.name}
@@ -295,19 +392,6 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
                     </Select>
                   )}
                 </PanelField>
-              )}
-              {!letter && profiles.length === 0 && (
-                <p className="text-muted-foreground text-[11px] leading-relaxed">
-                  No freelancer profile yet, so the draft will be thinner.{" "}
-                  <a
-                    href={`${portalUrl}/freelancing/profile`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary font-medium hover:underline"
-                  >
-                    Add one
-                  </a>
-                </p>
               )}
 
               <Textarea
@@ -320,13 +404,29 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
                 }}
                 disabled={Boolean(run)}
                 aria-label={letter ? "What to change" : "What to lead with"}
-                placeholder={
-                  letter
-                    ? "What to change: shorter, lead with the multiplayer build…"
-                    : "Optional: what to lead with. A link here is read first."
-                }
+                placeholder={letter ? PROMPT[kind].revise : PROMPT[kind].first}
                 className="max-h-40 min-h-14 text-xs md:text-xs"
               />
+
+              {references.length > 0 && !run && (
+                <p
+                  className="text-primary animate-in fade-in-0 flex items-center gap-1.5 text-[11px] font-medium"
+                  title="Picked on the job's watch card on Upwork. The draft aims at these as the target, never as your own work."
+                >
+                  <FolderSearch className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">
+                    Uses {references.length} portfolio link{references.length === 1 ? "" : "s"}:{" "}
+                    {references.map((r) => r.name).join(", ")}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setReferences([])}
+                    className="text-muted-foreground hover:text-foreground shrink-0 font-medium underline-offset-2 hover:underline"
+                  >
+                    Clear
+                  </button>
+                </p>
+              )}
 
               {run ? (
                 <div className="flex items-end gap-2">
@@ -347,7 +447,7 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
               ) : (
                 <Button variant="brand" size="sm" className="w-full" disabled={!ready} onClick={() => void write()}>
                   {letter ? <WandSparkles /> : <Sparkles />}
-                  {letter ? "Revise" : "Write proposal"}
+                  {letter ? "Revise" : email ? "Write email" : "Write proposal"}
                 </Button>
               )}
             </CardContent>
@@ -360,28 +460,51 @@ export function ProposalPanel({ job, portalUrl }: { job: PostingDetail; portalUr
   );
 }
 
-/** One piece of the proposal as it is pasted into Upwork, with its copy button. */
+/** One piece of the proposal as it is pasted, with its copy button. `rich` copies real bold for a mail app. */
 function Writing({
   title,
   text,
   copyLabel,
   note,
   glow,
+  rich,
+  onRegen,
+  regenning,
 }: {
   title: string;
   text: string;
   copyLabel: string;
   note?: string;
   glow?: boolean;
+  rich?: boolean;
+  onRegen?: () => void;
+  regenning?: boolean;
 }) {
   return (
     <Card className={cn("py-0 transition-shadow duration-700", glow && "ring-primary/40 ring-2")}>
       <CardContent className="space-y-1.5 p-3">
         <div className="flex items-start gap-2">
           <p className="text-muted-foreground min-w-0 flex-1 text-[11px] leading-snug font-medium">{title}</p>
-          <CopyButton text={text} label={copyLabel} />
+          {onRegen && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Regenerate"
+              title="Regenerate this answer"
+              onClick={onRegen}
+              disabled={regenning}
+              className="shrink-0"
+            >
+              {regenning ? <Spinner className="size-3" /> : <RotateCcw className="size-3" />}
+            </Button>
+          )}
+          {text && <CopyButton text={text} label={copyLabel} rich={rich} />}
         </div>
-        <p className="text-xs leading-relaxed break-words whitespace-pre-wrap">{text}</p>
+        {text ? (
+          <p className="text-xs leading-relaxed break-words whitespace-pre-wrap">{text}</p>
+        ) : (
+          <p className="text-muted-foreground text-xs italic">Not yet generated.</p>
+        )}
         {note && <p className="text-subtle border-t pt-1.5 text-[10px] tabular-nums">{note}</p>}
       </CardContent>
     </Card>

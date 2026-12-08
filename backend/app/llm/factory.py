@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from functools import lru_cache
 
 from sqlalchemy import select
@@ -41,19 +42,25 @@ async def load_api_key(
 
 
 async def get_provider(
-    session: AsyncSession, user_id: uuid.UUID, tier: Tier = "heavy"
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    tier: Tier = "heavy",
+    *,
+    pinned: Mapping[LLMProvider, str] | None = None,
 ) -> LLMProviderPort:
+    """The user's provider, on the tier's model, or on ``pinned``'s model for
+    that provider when a task names its own."""
     settings = await session.get(UserSettings, user_id)
     provider = settings.default_provider if settings else LLMProvider.ANTHROPIC
 
-    model = None
-    if settings:
+    model = (pinned or {}).get(provider)
+    if model is None and settings:
         model = {"heavy": settings.heavy_model, "mid": settings.mid_model,
                  "fast": settings.fast_model}.get(tier)
-    if model and belongs_to_other_provider(provider, model):
-        # Left over from before the provider was switched; sending a Claude
-        # model id to OpenAI (or the reverse) only fails at the first call.
-        model = None
+        if model and belongs_to_other_provider(provider, model):
+            # Left over from before the provider was switched; sending a Claude
+            # model id to OpenAI (or the reverse) only fails at the first call.
+            model = None
     model = model or DEFAULT_TIERS[provider][tier]
 
     key = await load_api_key(session, user_id, provider)

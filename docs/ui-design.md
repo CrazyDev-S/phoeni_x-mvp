@@ -42,7 +42,7 @@ Accent colour marks the active item, the lead action, and focus. Panels are
 | Page title | 18px / 600 |
 | Panel title | 13px / 600 |
 | Control height | 32px (28 / 24) |
-| Table row | 36px (dense: 32px) |
+| Table row | 36px (dense: 32px); job list 44px, two lines per column (13px fact over a 12px muted one, head stacked to match) |
 | Table head | 32px, 11px caps, muted, sticky |
 | Radius | 6px controls, 8px panels, 8px dialogs |
 | Page padding | 16px; gap between blocks 12px |

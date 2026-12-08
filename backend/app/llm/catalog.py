@@ -133,6 +133,22 @@ ANTHROPIC_MODELS = [
     ),
     ModelSpec(
         provider=LLMProvider.ANTHROPIC,
+        model_id="claude-sonnet-4-6",
+        display_name="Claude Sonnet 4.6",
+        tier="mid",
+        context_window=1_000_000,
+        max_output_tokens=128_000,
+        min_cacheable_prefix_tokens=1024,
+        price_in_usd_micros=3 * M,
+        price_out_usd_micros=15 * M,
+        price_cache_read_usd_micros=int(0.3 * M),
+        price_cache_write_5m_usd_micros=int(3.75 * M),
+        price_cache_write_1h_usd_micros=6 * M,
+        # Effort stops at max with no xhigh; no mid-conversation system messages.
+        caps=_anthropic_caps(effort=True, adaptive_thinking=True),
+    ),
+    ModelSpec(
+        provider=LLMProvider.ANTHROPIC,
         model_id="claude-haiku-4-5",
         display_name="Claude Haiku 4.5",
         tier="fast",
@@ -207,6 +223,32 @@ OPENAI_MODELS = [
             # authoritative reference, so cost reporting is marked unknown for
             # OpenAI rather than guessed. Fill it from OpenAI's own docs.
             "pricing_unknown": True,
+        },
+    ),
+    ModelSpec(
+        provider=LLMProvider.OPENAI,
+        model_id="gpt-4.1",
+        display_name="GPT-4.1",
+        tier="mid",
+        context_window=1_047_576,
+        max_output_tokens=32_768,
+        min_cacheable_prefix_tokens=1024,
+        price_in_usd_micros=2 * M,
+        price_out_usd_micros=8 * M,
+        price_cache_read_usd_micros=int(0.5 * M),
+        caps={
+            "explicit_cache_breakpoints": False,
+            "native_json_schema": True,
+            "strict_tools": True,
+            "temperature": True,
+            # Not a reasoning model: a `reasoning` parameter is a 400.
+            "effort": False,
+            "adaptive_thinking": False,
+            "thinking_budget_tokens": False,
+            "server_web_search": False,
+            "mid_conversation_system": False,
+            "server_fallbacks": False,
+            "streaming": True,
         },
     ),
 ]

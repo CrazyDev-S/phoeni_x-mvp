@@ -65,17 +65,48 @@ def _words(text: str) -> str:
     return " " + " ".join(_NOT_WORD.sub(" ", text.lower()).split()) + " "
 
 
-def researchable_employers(ledger: dict, history: str) -> list[dict]:
-    """The scenario's dossiers whose employer the candidate's history names, once each."""
+def researchable_employers(ledger: dict, history: str | None = None) -> list[dict]:
+    """The scenario's dossiers, once each employer.
+
+    Given the candidate's history, only the employers it names: research
+    checks a real career, never the scenario's additions to it. A constructed
+    scenario chose every employer itself, so all of them are checked.
+    """
     seen: set[str] = set()
     out: list[dict] = []
     for dossier in ledger["dossiers"]:
         employer = dossier["employer"]
         keys = employer_keys(employer)
-        if employer and not keys & seen and stated_in(history, employer):
+        if employer and not keys & seen and (history is None or stated_in(history, employer)):
             seen |= keys
             out.append(dossier)
     return out
+
+
+def sourced(ledger: dict, research: list[dict]) -> dict:
+    """The ledger with each dossier carrying the sources its research retrieved.
+
+    The scenario turn has no search tool, so its dossiers hold no sources of
+    their own - and DOSSIER_PROVENANCE reads them from the ledger.
+    """
+    by_key = {key: r for r in research for key in employer_keys(r["employer"])}
+    dossiers = []
+    for dossier in ledger["dossiers"]:
+        found = next(
+            (by_key[k] for k in employer_keys(dossier["employer"]) if k in by_key), None
+        )
+        if found is not None:
+            dossier = {
+                **dossier,
+                "sources": found["sources"],
+                "verification": (
+                    "verified_external"
+                    if found["verification"] == "verified_external"
+                    else "unverified"
+                ),
+            }
+        dossiers.append(dossier)
+    return {**ledger, "dossiers": dossiers}
 
 
 def stated_education(record: dict | None, history: str) -> dict | None:

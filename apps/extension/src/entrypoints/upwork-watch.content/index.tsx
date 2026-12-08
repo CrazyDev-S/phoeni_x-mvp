@@ -8,11 +8,15 @@
  * or a new interview is seen as it happens) or just say "still here" (alerts
  * off: a teammate relays it, so this browser asks Upwork for nothing). The
  * background does the reading and the talking; see `lib/upwork-watch.ts`.
+ *
+ * The card also holds the posting's related portfolio. Its search runs on the
+ * server, and while it does the card beats every few seconds (alongside the
+ * loop, never instead of it) to show the list the moment it lands.
  */
 import { useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { jobKeyOf } from "@/lib/upwork-store";
+import { openPosting } from "@/lib/upwork";
 import type { ReadMode, TabMessage, WatchMessage, WatchReply, WatchState } from "@/lib/upwork-watch";
 
 import { Card, type View } from "./Card";
@@ -24,6 +28,7 @@ const REFRESH_JITTER_MS = 20_000;
 const HEARTBEAT_MS = 120_000;
 const RETRY_MS = 15_000;
 const SIGNED_OUT_RETRY_MS = 60_000;
+const SEARCH_POLL_MS = 4_000;
 
 export default defineContentScript({
   matches: ["https://www.upwork.com/*"],
@@ -46,6 +51,7 @@ export default defineContentScript({
     let key: string | null = null;
     let state: WatchState | null = null;
     let timer: number | undefined;
+    let searchTimer: number | undefined;
 
     async function send(message: WatchMessage): Promise<WatchReply> {
       try {
@@ -62,6 +68,26 @@ export default defineContentScript({
       } else {
         show(state ? { kind: "watching", state, problem: reply.error } : { kind: "error", ...reply });
       }
+      followSearch();
+    }
+
+    /** While the posting's portfolio search runs, a heartbeat every few seconds. */
+    function followSearch() {
+      clearTimeout(searchTimer);
+      if (!state?.portfolio_search?.running) return;
+      searchTimer = ctx.setTimeout(async () => {
+        const mine = key;
+        if (!mine) return;
+        const reply = await send({ type: "watch:report", key: mine, url: location.href, read: "none" });
+        if (key === mine) apply(reply);
+      }, SEARCH_POLL_MS);
+    }
+
+    async function findPortfolio() {
+      const mine = key;
+      if (!mine || !state) return;
+      const reply = await send({ type: "watch:portfolio", key: mine, url: location.href, jobId: state.job_id });
+      if (key === mine) apply(reply);
     }
 
     function plan(reply: WatchReply) {
@@ -97,9 +123,10 @@ export default defineContentScript({
     }
 
     function follow() {
-      const next = jobKeyOf(location.href);
+      const next = openPosting(location.href);
       if (next === key) return;
       clearTimeout(timer);
+      clearTimeout(searchTimer);
       key = next;
       state = null;
       show(key ? { kind: "loading" } : null);
@@ -108,7 +135,7 @@ export default defineContentScript({
 
     function App() {
       const current = useSyncExternalStore(subscribe, () => view);
-      return current ? <Card view={current} onNotify={setNotify} /> : null;
+      return current ? <Card view={current} onNotify={setNotify} onFindPortfolio={findPortfolio} /> : null;
     }
 
     const ui = await createShadowRootUi<Root>(ctx, {

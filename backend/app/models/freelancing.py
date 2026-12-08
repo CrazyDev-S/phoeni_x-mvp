@@ -40,6 +40,7 @@ from app.models.enums import (
     FreelanceAlertKind,
     FreelanceJobType,
     FreelanceTrackStage,
+    ProposalKind,
     ProposalStatus,
     pg_enum,
 )
@@ -48,6 +49,7 @@ FREELANCE_ALERT_KIND_ENUM = pg_enum(FreelanceAlertKind, "freelance_alert_kind")
 FREELANCE_JOB_TYPE_ENUM = pg_enum(FreelanceJobType, "freelance_job_type")
 FREELANCE_TRACK_STAGE_ENUM = pg_enum(FreelanceTrackStage, "freelance_track_stage")
 PROPOSAL_STATUS_ENUM = pg_enum(ProposalStatus, "proposal_status")
+PROPOSAL_KIND_ENUM = pg_enum(ProposalKind, "proposal_kind")
 
 
 class FreelanceJob(PrimaryKey, Timestamps, Base):
@@ -65,7 +67,7 @@ class FreelanceJob(PrimaryKey, Timestamps, Base):
         Index("ix_freelance_jobs_created", text("created_at DESC")),
     )
 
-    # Upwork's job key, as every job URL carries it: "~021858964253717283346".
+    # The posting's id: the 21 digits after "~" in its address, "022124710128118594570".
     upwork_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     url: Mapped[str | None] = mapped_column(Text)
 
@@ -109,12 +111,22 @@ class FreelanceJob(PrimaryKey, Timestamps, Base):
     captured_by_id: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    # Taken out of the shared list, for everyone. The row stays so a capture
+    # cannot bring it back and teammates' proposals and tracks keep their job.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    # Live products that match the posting, as the last search found them:
+    # {"kind", "links": [{"url", "name"}], "found_at", "found_by_id"} - see
+    # ``freelancing.portfolio``. Shared like the posting; never set by a capture.
+    portfolio: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class FreelanceJobMark(Timestamps, Base):
-    """What one user has said about a shared posting: focused (starred) or hidden.
+    """What one user has done with a shared posting: read it, focused (starred) or hidden it.
 
-    A row exists only while one of the two is set.
+    A row exists only while one of the three is set.
     """
 
     __tablename__ = "freelance_job_marks"
@@ -139,6 +151,8 @@ class FreelanceJobMark(Timestamps, Base):
     # Focus is a timestamp, not a flag, so the focused list has an order.
     focused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Unread until this user opens it; each teammate reads the shared list for themselves.
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class FreelanceJobWatch(Timestamps, Base):
@@ -222,8 +236,8 @@ class FreelancerProfile(PrimaryKey, Timestamps, Base):
     """The freelancer as presented on Upwork: what a proposal is written from.
 
     Distinct from the Remote category's candidate profile and resumes: a
-    proposal argues fit for one contract, from a title, an overview, a rate and
-    portfolio evidence, not from an employment history.
+    proposal argues fit for one contract, from a title, an overview, a rate,
+    portfolio evidence and the roles behind it.
     """
 
     __tablename__ = "freelancer_profiles"
@@ -255,6 +269,10 @@ class FreelancerProfile(PrimaryKey, Timestamps, Base):
     specialized_profiles: Mapped[list] = mapped_column(
         JSONB, nullable=False, server_default="[]"
     )
+    # Upwork's employment history and education, as the form edits them
+    # (schemas.freelancing.WorkEntry and EducationEntry).
+    work_history: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    education: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     upwork_profile_url: Mapped[str | None] = mapped_column(Text)
     # Free-form material the proposal engine may draw on, in the user's words.
     raw_profile_markdown: Mapped[str | None] = mapped_column(Text)
@@ -270,8 +288,8 @@ class FreelancerProfileVersion(PrimaryKey, Timestamps, Base):
     creating it adopts them.
 
     ``document`` is the whole written profile - the fields the form holds
-    (title, summary, skills, hourly_rate) and what it does not (title options,
-    work history, education, portfolio direction, the intelligence brief).
+    (title, summary, skills, hourly_rate, work_history, education) and what it
+    does not (title options, portfolio direction, the intelligence brief).
     """
 
     __tablename__ = "freelancer_profile_versions"
@@ -318,6 +336,11 @@ class Proposal(PrimaryKey, Timestamps, Base):
         PGUUID(as_uuid=True), ForeignKey("freelancer_profiles.id", ondelete="SET NULL")
     )
 
+    # A cover letter for Upwork's form, or an email to the client. Fixed when
+    # the row is made; the writer writes every version of it in that form.
+    kind: Mapped[ProposalKind] = mapped_column(
+        PROPOSAL_KIND_ENUM, nullable=False, server_default=ProposalKind.PROPOSAL.value
+    )
     status: Mapped[ProposalStatus] = mapped_column(
         PROPOSAL_STATUS_ENUM, nullable=False, server_default=ProposalStatus.DRAFT.value
     )
@@ -326,8 +349,11 @@ class Proposal(PrimaryKey, Timestamps, Base):
     bid_currency: Mapped[str | None] = mapped_column(String(3))
     connects_estimate: Mapped[int | None] = mapped_column(Integer)
 
+    # An email's subject line; empty for a cover letter.
+    subject: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    # The cover letter, or the email's body, as it is pasted.
     cover_letter_markdown: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    # Answers to the posting's screening questions: [{question, answer}].
+    # Answers to the posting's screening questions: [{question, answer}]. Empty for an email.
     answers: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     # Which engine wrote the draft. "manual" for one typed in by hand.
     engine_version: Mapped[str | None] = mapped_column(Text)

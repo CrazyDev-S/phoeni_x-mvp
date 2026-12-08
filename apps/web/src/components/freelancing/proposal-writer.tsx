@@ -25,12 +25,19 @@ import {
 } from "@/lib/proposal-writer";
 import { cn } from "@/lib/utils";
 
-const FIRST_PROMPT =
-  "Optional: what to lead with, or a link to the project that fits best, e.g. Lead with the Stripe Connect payouts I built — https://…";
-const REFINE_PROMPT = "What to change, e.g. shorter, warmer hook, or: use my HIPAA intake app as the spike";
+const FIRST_PROMPT = {
+  proposal:
+    "Optional: what to lead with, or a link to the project that fits best, e.g. Lead with the Stripe Connect payouts I built — https://…",
+  email: "Optional: who it's to and what to lead with, e.g. To Irene, irene@acme.com. Lead with the AI pipelines I built at my last company",
+};
+const REFINE_PROMPT = {
+  proposal: "What to change, e.g. shorter, warmer hook, or: use my HIPAA intake app as the spike",
+  email: "What to change, e.g. punchier subject, warmer hook, or: greet Irene",
+};
 
 /**
- * Writes the proposal from an instruction, and revises it from the next one.
+ * Writes the proposal (a cover letter or an email, as the proposal is) from
+ * an instruction, and revises it from the next one.
  *
  * Each instruction becomes a draft numbered toward the next save (1.1, 1.2,
  * ...); Save on the editor records the whole version (1). A finished draft
@@ -49,8 +56,8 @@ export function ProposalWriter({
   profileId: string | null;
   /** The version the editor holds now; a new instruction revises it. */
   active: ProposalVersion | null;
-  /** The editor's letter and answers now, hand edits included. */
-  writing: () => { cover_letter_markdown: string; answers: ProposalAnswer[] };
+  /** The editor's writing now, hand edits included. */
+  writing: () => { subject: string; cover_letter_markdown: string; answers: ProposalAnswer[] };
   /** Put a version into the editor. */
   onApply: (version: ProposalVersion) => void;
   /** The proposal changed on the server: a draft landed, or a version was deleted. */
@@ -136,6 +143,7 @@ export function ProposalWriter({
 
   const questions = active?.document.questions ?? [];
   const note = active && !isSaved(active) ? active.document.change_note : null;
+  const email = proposal.kind === "email";
 
   return (
     <Panel aria-busy={state.running}>
@@ -143,7 +151,7 @@ export function ProposalWriter({
         title={
           <span className="flex items-center gap-1.5">
             <Sparkles className="text-brand size-3.5" />
-            Proposal writer
+            {email ? "Email writer" : "Proposal writer"}
           </span>
         }
       >
@@ -175,8 +183,8 @@ export function ProposalWriter({
           className="min-h-0 resize-y"
           value={instruction}
           disabled={state.running}
-          placeholder={hasLetter ? REFINE_PROMPT : FIRST_PROMPT}
-          aria-label={hasLetter ? "How to change the proposal" : "What to lead with"}
+          placeholder={(hasLetter ? REFINE_PROMPT : FIRST_PROMPT)[proposal.kind]}
+          aria-label={hasLetter ? `How to change the ${proposal.kind}` : "What to lead with"}
           onChange={(e) => setInstruction(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -218,7 +226,7 @@ export function ProposalWriter({
             </span>
             <Button type="button" disabled={!ready} onClick={send}>
               {state.running ? <Spinner /> : <Sparkles />}
-              {active ? `Revise ${versionLabel(active)}` : hasLetter ? "Revise letter" : "Write proposal"}
+              {active ? `Revise ${versionLabel(active)}` : `${hasLetter ? "Revise" : "Write"} ${email ? "email" : "proposal"}`}
             </Button>
           </div>
         </div>

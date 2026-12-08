@@ -20,6 +20,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezone import utc_now
+from app.freelancing.profile_import import EDUCATION_LIMITS, WORK_LIMITS, entries
 from app.freelancing.profile_import import _clip as clip
 from app.freelancing.profile_import import _json_object as json_object
 from app.freelancing.profile_import import _rate as dollars
@@ -52,9 +53,9 @@ to that. Everything else in it applies unchanged.
    and never wait. The candidate's intake is this request:
    their instructions, every one given so far, oldest first, and
    their profile material, which is their profile form as it is
-   now (title, overview, rate, skills, portfolio, specialized
-   profiles and notes; the notes often hold their employment,
-   education, certifications and Upwork stats).
+   now (title, overview, rate, skills, employment history,
+   education, portfolio, specialized profiles and notes; the
+   notes often hold their certifications and Upwork stats).
 
 2. Never block. Where a REQUIRED intake field is missing or vague,
    work from the best reading the material supports and put the
@@ -79,7 +80,20 @@ to that. Everything else in it applies unchanged.
    from the material and the instructions, not from the current
    version, using the same intake data.
 
-5. Output. Reply with the JSON object the schema describes and
+5. The record. The material's employment history and education
+   are the candidate's own record, and the editor writes this
+   reply's Work History and Education back into those fields.
+   Work History has one entry per role in the material, in the
+   same order, keeping its company, role, location, dates and
+   employment type, plus any role the instructions add; the
+   method's 2-3 entries apply when the material lists no roles.
+   A role's description is the source for its case study.
+   Education keeps every entry in the material as given. When
+   the material lists no education, Section 5 applies, and
+   `questions` asks for the school, degree and years the
+   candidate actually holds.
+
+6. Output. Reply with the JSON object the schema describes and
    nothing else. Text fields are copy-ready for Upwork's text
    fields: plain text with line breaks, no markdown, no section
    dividers or boxes (the editor lays sections out itself). Do
@@ -98,6 +112,21 @@ def _system() -> list[SystemBlock]:
 
 SYSTEM = _system()
 
+# The brief's lists are written one item per line and split in _document:
+# every array grows the compiled grammar, and with thinking on, Sonnet 4.6
+# rejects this schema as too large when they are arrays.
+BRIEF_LISTS = (
+    "certs_verified",
+    "cert_proxies",
+    "keywords_t1",
+    "keywords_t2",
+    "keywords_t3",
+    "client_fears",
+    "differentiators",
+    "tenure_rules",
+    "portfolio_signal",
+)
+
 DOCUMENT = obj(
     {
         "change_note": text(
@@ -115,15 +144,15 @@ DOCUMENT = obj(
                 "domain": text(),
                 "rate_tier": one_of(["A", "B", "C"]),
                 "posture": text("The rate tier's language posture, in one line."),
-                "certs_verified": strings(),
-                "cert_proxies": strings("Fallback proxies used, when the protocol applied."),
-                "keywords_t1": strings(),
-                "keywords_t2": strings(),
-                "keywords_t3": strings(),
-                "client_fears": strings("3-5, one sentence each."),
-                "differentiators": strings("3-5."),
-                "tenure_rules": strings("The Phase 1-D rules applied, each with why."),
-                "portfolio_signal": strings("3 proof types, each with the fear it addresses."),
+                "certs_verified": text("One per line."),
+                "cert_proxies": text("Fallback proxies used, when the protocol applied. One per line."),
+                "keywords_t1": text("One per line."),
+                "keywords_t2": text("One per line."),
+                "keywords_t3": text("One per line."),
+                "client_fears": text("3-5, one sentence per line."),
+                "differentiators": text("3-5, one per line."),
+                "tenure_rules": text("The Phase 1-D rules applied, each with why, one per line."),
+                "portfolio_signal": text("3 proof types, each with the fear it addresses, one per line."),
             }
         ),
         "titles": array(
@@ -152,10 +181,10 @@ DOCUMENT = obj(
                     "role": text(),
                     "duration": text("Month YYYY – Month YYYY, or – Present."),
                     "employment_type": one_of(["Full-time", "Contract", "Freelance"]),
-                    "story": text("The 80-120 word prose case study."),
+                    "description": text("The 80-120 word prose case study."),
                 }
             ),
-            "2-3 entries.",
+            "One entry per role in the material, in its order; 2-3 when it lists none.",
         ),
         "education": array(
             obj(
@@ -165,7 +194,8 @@ DOCUMENT = obj(
                     "duration": text("YYYY – YYYY."),
                     "field": text("Department or concentration; empty when none."),
                 }
-            )
+            ),
+            "The material's entries as given; one under Section 5 when it lists none.",
         ),
         "portfolio_direction": array(
             obj(
@@ -191,10 +221,6 @@ DOCUMENT = obj(
         ),
     }
 )
-
-# The profile form's own fields in a document. Everything else is the writer's.
-FORM_FIELDS = ("title", "summary", "skills", "hourly_rate")
-
 
 # --- the worker step ----------------------------------------------------------------
 
@@ -306,7 +332,7 @@ def write_turn(
     current: dict | None,
     instruction: str,
 ) -> str:
-    parts = [f"<profile_material>\n{_material_text(material)}\n</profile_material>"]
+    parts = [f"<profile_material>\n{material_text(material)}\n</profile_material>"]
     if history:
         earlier = "\n\n".join(f"{n}. {text}" for n, text in enumerate(history, start=1))
         parts.append(f"<earlier_instructions>\n{earlier}\n</earlier_instructions>")
@@ -320,7 +346,8 @@ def write_turn(
     return "\n\n".join(parts)
 
 
-def _material_text(material: ProfileMaterial) -> str:
+def material_text(material: ProfileMaterial) -> str:
+    """The profile form as text: what the writer, and a proposal, works from."""
     lines: list[str] = []
     if material.title:
         lines.append(f"Title: {material.title}")
@@ -330,6 +357,18 @@ def _material_text(material: ProfileMaterial) -> str:
         lines.append("Skills: " + ", ".join(material.skills))
     if material.overview:
         lines.append(f"Overview:\n{material.overview}")
+    if material.work_history:
+        lines.append("Employment history:")
+        for role in material.work_history:
+            head = (role.role, role.company, role.location, role.duration, role.employment_type)
+            lines.append("- " + " · ".join(part for part in head if part))
+            if role.description:
+                lines.append(role.description)
+    if material.education:
+        lines.append("Education:")
+        for school in material.education:
+            head = (school.school, school.degree, school.field, school.duration)
+            lines.append("- " + " · ".join(part for part in head if part))
     if material.portfolio:
         lines.append("Portfolio:")
         for item in material.portfolio:
@@ -365,13 +404,20 @@ def _current(based_on: FreelancerProfileVersion | None, material: ProfileMateria
     if based_on is None:
         return None
     current = {k: v for k, v in based_on.document.items() if k not in ("questions", "change_note")}
-    current.update(
-        title=material.title,
-        summary=material.overview,
-        skills=material.skills,
-        hourly_rate=material.hourly_rate,
-    )
+    current.update(_form_fields(material))
     return current
+
+
+def _form_fields(material: ProfileMaterial) -> dict:
+    """The fields of a document the profile form holds, as the form holds them."""
+    return {
+        "title": material.title,
+        "summary": material.overview,
+        "skills": list(material.skills),
+        "hourly_rate": material.hourly_rate,
+        "work_history": [role.model_dump() for role in material.work_history],
+        "education": [school.model_dump() for school in material.education],
+    }
 
 
 def _document(data: dict) -> dict:
@@ -391,14 +437,19 @@ def _document(data: dict) -> dict:
         "hourly_rate": dollars(data["hourly_rate"]),
         "titles": titles,
         "title_rationale": data["title_rationale"].strip(),
-        "work_history": [w for w in data["work_history"] if w["company"].strip() or w["role"].strip()],
-        "education": [e for e in data["education"] if e["school"].strip()],
+        "work_history": entries(data["work_history"], WORK_LIMITS, 20),
+        "education": entries(data["education"], EDUCATION_LIMITS, 10),
         "portfolio_direction": [p for p in data["portfolio_direction"] if p["name"].strip()],
         "cert_roadmap": [c for c in data["cert_roadmap"] if c["cert"].strip()],
-        "brief": data["brief"],
+        "brief": {**data["brief"], **{key: _lines(data["brief"][key]) for key in BRIEF_LISTS}},
         "questions": [q.strip() for q in data["questions"] if q.strip()],
         "change_note": data["change_note"].strip(),
     }
+
+
+def _lines(value: str) -> list[str]:
+    """A one-per-line field as its items, without bullets or blank lines."""
+    return [item for line in value.splitlines() if (item := line.strip().lstrip("-•*").strip())]
 
 
 # --- versions -----------------------------------------------------------------------
@@ -458,12 +509,18 @@ async def record_save(
     thread = await versions(session, profile.user_id, profile.id)
     saved = [v for v in thread if v.minor == 0]
     base = next((v for v in thread if v.id == version_id), None) or (saved[-1] if saved else None)
-    fields = {
-        "title": profile.title,
-        "summary": profile.overview,
-        "skills": list(profile.skills or []),
-        "hourly_rate": float(profile.hourly_rate) if profile.hourly_rate is not None else None,
-    }
+    fields = _form_fields(
+        ProfileMaterial.model_validate(
+            {
+                "title": profile.title,
+                "overview": profile.overview,
+                "skills": list(profile.skills or []),
+                "hourly_rate": float(profile.hourly_rate) if profile.hourly_rate is not None else None,
+                "work_history": profile.work_history or [],
+                "education": profile.education or [],
+            }
+        )
+    )
     document = {**(base.document if base else {}), **fields}
     if saved and saved[-1].document == document:
         return saved[-1]

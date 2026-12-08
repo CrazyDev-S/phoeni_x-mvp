@@ -20,17 +20,21 @@ left open every 5 minutes (below), as the user would with F5.
 | Background | `apps/extension/src/lib/upwork-capture.ts` | Posts captures to the API; keeps today's tally and what each tab holds |
 | Panel | `apps/extension/src/entrypoints/sidepanel/tabs/Upwork.tsx` | Collecting / paused, this page's postings, the next check, today's count, recent captures |
 
-**Where a posting is.** A tile is the largest block around a job link that
-holds links to that one job and no other, which finds tiles in a search list,
-a feed and the "similar jobs" rail without knowing how any of them is built.
-On a job's own page (or a search's slide-over) the open posting is a
-**detail**, and every link to it is part of it, not a tile: Apply and Save,
-and on a search the paging and sorting links, which carry the open
-slide-over in their address. A link names a posting by its path alone - a
-freelancer profile's `?referrer` can carry a job's address. The client's
-past contracts (the block Upwork heads `data-test="work-history-title"`)
-are never tiles: they link to closed jobs and to freelancers, not to
-anything open for bids.
+**Where a posting is.** A posting is its id: the 21 digits after `~` in
+every address Upwork gives it (`/jobs/Title_~022124710128118594570/?referrer…`
+is `022124710128118594570`). Slug, query and page never enter into it, and a
+link names a posting by its path alone - a freelancer profile's `?referrer`
+can carry a job's address. `/freelancers/~01…` and other non-posting keys are
+not ids.
+
+A posting **open** in the tab - its own page or the slide-over a search or
+feed opens (`/nx/search/jobs/details/~id`) - is one **detail**, and it is
+sent alone: not the list behind a slide-over, the "similar jobs" rail, or the
+client's other jobs. Both are the same to the panel and the client watch
+(`openPosting` in `lib/upwork.ts`). With no posting open, a tile is the
+largest block around a job link that holds links to that one job and no
+other, which finds tiles in a search list or a feed without knowing how
+either is built.
 
 **What is sent.** Per posting: the job key, the link, the title, the
 description, the skill tokens, every element Upwork names with
@@ -66,9 +70,9 @@ its button refreshes a list (or reads any other page) on demand.
 
 ## One row per posting
 
-`freelance_jobs.upwork_id` is the key every Upwork job URL carries
-(`~021858964253717283346`, or `~01` and hex for older postings), unique and
-lower-cased. Registering a batch (`services/jobs.register`) is race-free by
+`freelance_jobs.upwork_id` is the posting's 21-digit id
+(`022124710128118594570`), unique. Older extension builds send it with
+Upwork's `~`, which the API drops. Registering a batch (`services/jobs.register`) is race-free by
 construction:
 
 1. `INSERT ... ON CONFLICT (upwork_id) DO NOTHING` makes every posting exist
@@ -82,11 +86,19 @@ and a later tile never blanks out what only the detail page showed.
 `captured_by_id` remembers who saw it first, `last_seen_at` when anyone last
 saw it, `detail_captured_at` when anyone last had its own page open.
 
-What one user thinks of a shared posting is theirs alone:
-`freelance_job_marks` holds their focus (the star, a timestamp so the
-focused list has an order) and hidden flag, one row per `(user, job)` while
-either is set. Tracks and proposals were per user already and point at the
-shared row. Nothing is pruned: the list is the team's.
+What one user does with a shared posting is theirs alone:
+`freelance_job_marks` holds when they read it (opened it in the portal),
+their focus (the star, a timestamp so the focused list has an order) and
+hidden flag, one row per `(user, job)` while any is set. A posting is unread
+for everyone until each of them opens it. Tracks and proposals were per user
+already and point at the shared row.
+
+Nothing is pruned automatically. Anyone can **delete** a posting from the
+list for everyone: `deleted_at`/`deleted_by_id` on the shared row, never a
+real `DELETE`, because that would cascade away teammates' proposals and
+tracks. A deleted posting leaves every list but keeps updating from
+captures and never comes back by itself; a track or proposal still opens it,
+with a Restore. Hide is the per-user version.
 
 ## Reading Upwork's wording
 
@@ -122,8 +134,16 @@ the description and skills from whichever view has more.
 
 `POST /api/v1/freelancing/jobs/search` takes a `JobFilter` and answers a page
 of `JobCard`s from the database: instant, free, and the same for every user
-apart from their own marks. The portal asks as you type (250 ms debounce) and
+apart from their own marks, plus `unread`: how many of everything it matches
+this user has not opened. The portal asks as you type (250 ms debounce) and
 re-reads every minute, so postings teammates collect appear on their own.
+It pages (25/50/100 rows); a new filter starts at page 1.
+
+A row opens the posting in a panel beside the list (`?job=` in the address;
+the old `/freelancing/jobs/{id}` redirects there). Opening reads it
+(`POST /jobs/{id}/read`, `DELETE` to unread); J/K walk the list across
+pages, U flips read, Esc closes. `POST /jobs/read-all` reads everything a
+`JobFilter` matches, on every page.
 
 **Refresh** goes one step further: every Upwork search or feed open in the
 user's browser is refreshed at once, the extension waits (30 s at most) for
@@ -151,10 +171,63 @@ tally - and a portal without the extension just re-reads the list.
 | `proposals_max` | at most this many proposals so far |
 | `open_to_country` | drops postings that only accept applicants from elsewhere |
 | `hide_hidden` | the user's hidden postings stay out (default on) |
+| `unread_only` | only postings this user has not opened |
 | `sort` | `recency` (newest posted) or `captured` (newest added) |
 
 `GET /api/v1/freelancing/jobs?focused=true` is the user's focused list.
 Saved searches store a `JobFilter` by name, create-or-replace.
+
+## Related portfolio
+
+**Related portfolio** lists fifteen live products (websites, or App Store /
+Google Play listings for a mobile job) that match the posting. It runs
+`backend/prompts/portfolio_finder_v1.md`, the user's prompt kept verbatim,
+with the posting's title, description and skills in place of
+`[Job Posting description]`. `CONTRACT` in `app/freelancing/portfolio.py`
+sets the delivery (JSON, seven spares beyond the fifteen) and says what a
+match is. The prompt asks for the "type of development job", meaning the work
+the freelancer delivers, not the client's business. The first real runs listed
+the client's competitors: pressure-washing firms for a 3D-mascot job. So the
+model now names the work first, in `match` ("websites with an animated 3D
+mascot"), and searches for products that visibly have it. The client's industry
+only ranks those. Both UIs show `match` with the list, so a list that drifts is
+plain to see.
+
+A model cannot promise "real and accessible" for small sites, so the search
+runs with web search where the model has it, and the server then checks the
+links concurrently (the same public-address check as proposal research,
+redirects followed by hand). Checks stop when the first fifteen live links in
+match order are confirmed; the seven spares are checked only as needed. A link
+that does not resolve or answers 404 is dropped; a bot wall (401/403/429/503)
+counts as live.
+
+The search takes a minute or two, so it runs on the worker as a `portfolio`
+generation, never inside a request. `POST /api/v1/freelancing/jobs/{id}/portfolio`
+queues it on the caller's AI key (or joins one already running for the
+posting, a teammate's included, under the row lock) and returns the
+`JobDetail`. The posting's `portfolio_search` then says it is running, and
+who started it, until `portfolio` holds the new list. A failed search shows
+its error only to whoever ran it. The list is stored on the shared row
+(`freelance_jobs.portfolio`) with who found it, so every teammate sees it
+without paying again. **Find again** replaces it. A capture never touches it.
+The portal panel polls the posting every 3 s while a search runs.
+
+In the extension the list lives on the **client watch card** on Upwork
+(`upwork-watch.content/Portfolio.tsx`, under the counts). It is one row until
+opened, then the links to tick, copy into Upwork's form, or open. The watch
+reply (`WatchOut`) carries `portfolio` and `portfolio_search`, so the card
+needs no call of its own. The background only sends the short start POST
+(`watch:portfolio`), keeping the service worker to short requests. While a
+search runs, the card beats every 4 s alongside its watch loop, never instead
+of it.
+
+Links can be ticked for the next draft, in the portal and on the card. The
+portal's draft buttons show how many, and the draft dialog lists them. Picks
+on the card are kept in the extension's storage per posting
+(`lib/portfolio.ts`), so the side panel's writer sees them as they change and
+says "Cites N portfolio links" above its button, with **Clear**. Picks keep
+the list's order and clear on **Find again**. How the writer may use them is
+under "Writing a proposal".
 
 ## Upgrading a database from the job-source era
 
@@ -202,9 +275,10 @@ and the profile's name is only filled when it is blank.
    profile comes back as a reason, and the portal says what to do.
 3. `POST /freelancing/profiles/import` hands the pages to the user's fast-tier
    model (`app/freelancing/profile_import.py`), which copies the title,
-   overview, rate, skills, portfolio and specialized profiles verbatim and
-   puts stats, employment, education, languages and client feedback in the
-   notes. The reply is clipped to the form's limits so it always saves.
+   overview, rate, skills, portfolio, specialized profiles, employment
+   history and education verbatim and puts stats, certifications, languages
+   and client feedback in the notes. The reply is clipped to the form's
+   limits so it always saves.
 
 A model reads the pages rather than selectors, for the same reason captures
 are read on the server: an Upwork redesign changes the markup, not the words.
@@ -221,6 +295,15 @@ missing required field becomes a question in `questions` instead of a pause,
 the brief is not confirmed first, and every reply is the complete profile as
 JSON (`DOCUMENT`). The prefix (~15k tokens) carries one 1-hour cache mark.
 
+**Employment history and education are the form's own panels** (the
+profile's `work_history` and `education` columns). The writer reads them as
+the candidate's record and writes them back: Work History keeps one entry per
+role in the form, in order, with its company, role, location, dates and type
+as given, and turns each role's description into the method's case study;
+Education keeps the form's entries as given. Only an empty Education panel
+falls back to the method's Section 5, and the writer then asks for the real
+school in `questions`.
+
 Versions count toward the next save:
 
 | Action | Version |
@@ -232,8 +315,8 @@ Versions count toward the next save:
 
 - `freelancer_profile_versions` holds both kinds (`minor` 0 is a save). A
   version's `document` is the whole written profile: the form's fields
-  (`title`, `summary`, `skills`, `hourly_rate`) and what the form has no
-  field for (three annotated titles, work history, education, portfolio
+  (`title`, `summary`, `skills`, `hourly_rate`, `work_history`, `education`)
+  and what the form has no field for (three annotated titles, portfolio
   direction, cert roadmap, the intelligence brief, questions, a change note).
 - `POST /freelancing/profile-versions` queues a `GenerationKind.PROFILE` run
   with the instruction, the version it revises and the form as it is now
@@ -260,45 +343,207 @@ Versions count toward the next save:
 holds one bid per posting with the cover letter, screening answers, bid,
 connects estimate and `engine_version`.
 
+A proposal row has a `kind`: `proposal` (the cover letter for Upwork's form)
+or `email` (an email to the client, with a `subject`). It is fixed when the
+row is made, and every version of the row is written in that form, so a
+posting can carry both. The portal's draft dialog, the job panel's **Draft
+proposal** / **Draft email** buttons and the extension's posting panel all
+offer the switch; `GET /proposals?kind=` lists one form.
+
+**Write as** defaults to **No profile** everywhere. `profile_id: null` on
+`POST /proposals/generate` means exactly that: the worker writes from the
+posting and the instruction alone (the spike becomes a plan, and any ask for
+a real project goes in the side notes, never the letter), and never falls back
+to the default profile. With
+no profile, the account's display name is still given, so an email can sign
+off with it.
+
 ### Writing a proposal
 
 The **Proposal writer** panel on a proposal's page writes the letter and the
 screening answers from the posting and the profile, and revises them from the
-next instruction. The method is the user's own prompt,
-`backend/prompts/proposal_generator_v1.md` (the Proposal Agent Instruction),
-loaded verbatim as a byte-frozen system block. Edit the prompt there; change
-how it runs here through `CONTRACT` in `app/freelancing/proposals/engine.py`.
+next instruction. The method is `backend/prompts/proposal_generator_v2.md`
+(the Proposal Agent Instruction, v2), loaded as a byte-frozen system block;
+`CONTRACT` in `app/freelancing/proposals/engine.py` adds the editor's
+mechanics. On 2026-11-25 the user said their v1 prompt (still in
+`proposal_generator_v1.md`, unused) was "lacking". Openings came out as
+verdicts ("This isn't X, it's Y"), which they never asked for, and they
+shared the two-step ChatGPT flow they used before: a draft, then a follow-up
+brief, giving letters they liked. v2 merges v1, that brief and the shape of
+their example letter:
+- greeting, then the hook as an impression ("What caught my attention…",
+  never "This is…" or a "not X but Y" contrast)
+- the spike
+- the client's key point in depth
+- one thing to be careful about
+- the general stack in one clause ("…but my strongest fit here is
+  specifically **A + B + C**")
+- terms only when asked
+- a closing question, and "Best," plus the name
+
+It also covers bold on every phrase a skimming client should catch,
+portfolios written as `💯 **Name** (site)`, and no em dashes. v2 states the
+truth rule itself, so the method and the contract no longer contradict each
+other. Edit the craft in the prompt file and the mechanics in `CONTRACT`.
+
+- **No dashes.** The method and the contract forbid em dashes and spaced en
+  dashes. `engine._undash` turns any left in the letter, the answers or an
+  email into the comma it stood for, so the user never pastes one.
+- **Long links.** The writer puts only the bare site beside a portfolio.
+  `engine._with_links` appends the full link of any portfolio named by its
+  site whose link has a path, one `Name: link` line each, after the closing
+  line and before the sign-off (in an answer, at its end). A link already in
+  the text is skipped, so revisions never repeat it. Candidates are the
+  picks, the instruction's links and the profile's portfolio URLs
+  (`engine.portfolio_links`).
+- **Output ceiling.** The call's `max_output_tokens` is 32,000. On Sonnet 4.6
+  at high effort, thinking alone ran past 10K tokens, and the old 16K cap
+  could end the turn before the JSON.
+
+Proposals and emails are written on a model of their own, `engine.MODEL`:
+Claude Sonnet 4.6 (`claude-sonnet-4-6`) when the user's provider is Anthropic,
+GPT-4.1 (`gpt-4.1`) when it is OpenAI. It is passed to `get_provider` as
+`pinned`, so it holds whatever heavy model Settings names; every other task
+still runs on the Settings tiers.
 
 `CONTRACT` adapts the method to the editor:
 
 - The method's four detective answers come back in `read` (fear, anchor,
   outcome, mirror) and show on the page as **The read**. The letter never
   states them.
-- **The experience spike is true.** Where the method asks for a fictional
-  project brief, the contract has the spike built from the freelancer's real
-  work instead: their portfolio, overview, notes, the work history the
-  profile writer last saved, or a project the instruction names or links.
-  When nothing fits, the spike is written as the plan for the client's build,
-  never as shipped work, and the writer asks for a real project in
-  `questions`. `spike.basis` (`profile`, `instructions`, `plan`) says which,
-  and the page badges it. The letter goes to a real client who hires on it.
+- **The experience spike is true.** v1 asked for a fictional project brief.
+  v2 and the contract build the spike from the freelancer's real work
+  instead: their portfolio, overview, notes, the profile's employment
+  history and education, or a project the instruction names or links.
+  A real project gets the method's full project-URL depth (domain, the
+  constraint behind the core decisions, outcome, a brand-style name).
+  With no profile, or when nothing fits, the spike is the plan for the
+  client's build, written with the same weight (the decisions the constraint
+  forces, the trap a domain expert sidesteps), never as shipped work. When
+  the profile states a background (years, kind of products, platforms), one
+  clause of it stands behind the plan. Tools the posting doesn't use stay out
+  of the letter, even when the profile lists them.
+  `spike.basis` (`profile`, `instructions`, `plan`) says which, and the page
+  badges it. The letter goes to a real client who hires on it.
+- **The letter is finished.** It never says what the freelancer has not done,
+  never apologises for a missing project, and never holds a bracketed
+  placeholder: a missing fact is left out. Asks for a real project or figure
+  go in `questions`, shown beside the letter.
+- **Length.** The cover letter's one limit is under 4,000 characters; the
+  method's "under 150 words" does not apply (the user lifted it,
+  2026-11-24). The contract tells the model, and `engine._fit` keeps it: a
+  letter that runs over is cut after its last whole sentence. The email keeps
+  its own length.
+- **The price.** The worker computes the bid before writing (the freelancer's
+  own bid if set, else `engine.bid`) and passes it in `<bid>`. The letter
+  names no rate unless the posting asks for a quote, and then states that
+  figure.
 - A link in the instruction is the method's "project URL". The worker reads
   it first (`proposals/research.py`: http(s) only, at most 3 links, every
   redirect hop checked to resolve to a public address so a link cannot reach
   the metadata service or the VPC) and passes the page text in
-  `<researched_pages>`. The version lists what was read in `researched`.
-- Screening questions are answered in the same voice; a fact the profile
-  lacks becomes a bracketed placeholder (`[link to the repo]`), never an
-  invention. Answers are matched back to the posting's questions by their
+  `<researched_pages>`. A page also carries `built_with` when the scripts and
+  stylesheets it loads show its stack (Three.js, Webflow, Shopify…; never its
+  prose, which may only mention a tool). The version lists every page read in
+  `researched`, so the portal's read card shows them.
+- **Reference products.** Related-portfolio links the freelancer picked
+  (`references` on `/proposals/generate`) are read in the same pass as the
+  instruction's links and arrive in `<reference_products>`, one `<product>`
+  each with its page (first 4,000 characters) and stack. They stay apart from
+  `<researched_pages>`, which may hold the freelancer's own work.
+  - They are the bar the build is held to (2026-11-25). Every pick is named
+    once as `💯 **Name** (site)`, the site precomputed on each `<product>`.
+    The closest one goes where the spike aims at it, and the others where they
+    set the feel or the quality bar. They also back the screening answers
+    where they sharpen one. A pick is never a weaker tool the build beats, and
+    never what the client is not building. Never a sentence that only
+    describes another product. Everything said of one comes from its page.
+  - Before that (2026-11-24), only the closest pick was linked, and a pick
+    that added nothing stayed out. On 2026-11-25 the user said the picks were
+    "not working" in the letter or the answers. The letters had cast them as
+    tools that "fall short".
+  - The picks belong to the proposal. `references` left out of
+    `/proposals/generate` (the portal's editor) means "keep the picks of the
+    version being revised", read from that version's generation input; `[]`
+    drops them. Before this, every portal revision ran with no picks and was
+    told to cite only the ones listed.
+  - This replaced "every pick appears, named, with its full link" (2026-11-24,
+    second pass). That quota produced a paragraph describing other studios'
+    games plus three Steam URLs in a 150-word letter, which the user still
+    found poor.
+  - They are other companies' products, so the letter never says the
+    freelancer built them, and they never count as the freelancer's project.
+    With a real project, that stays the spike and the product is the bar it
+    aims at. A plan spike names its product in `spike.source`.
+  - This replaced a rule that cited picks by name and link only. That
+    produced "here are some browser-based references: …" at the end of the
+    letter, which the user called very poor (2026-11-24).
+  - On a revision, the letter cites only the picked set. A
+    revision with picks and no instruction gets "Build on the picked
+    reference products." The version keeps them in `references`. The email
+    contract builds its approach paragraph on them the same way.
+- Screening questions are answered in the same voice; a rate or price
+  question is answered from `<bid>`, and a fact only the freelancer holds (a
+  link, a date) becomes a bracketed placeholder (`[link to the repo]`), never
+  an invention. Placeholders appear in these answers only. Answers are matched back to the posting's questions by their
   words, else by position.
 - `**bold**` from the model becomes Unicode bold (`upwork_text.from_markdown`),
-  which Upwork's plain-text box shows as bold.
+  which Upwork's plain-text box shows as bold. A markdown link `[name](url)`
+  is written out as `name (url)`, since the box shows only the address.
 - The bid is not the model's: `engine.bid` keeps the profile's rate inside
   the posting's range (or takes the fixed budget) and `engine.connects` reads
   the posting's price. Both only fill fields that are empty, so a bid the
-  freelancer set survives every revision.
+  freelancer set survives every revision. An email bids nothing and costs no
+  connects; its page hides those fields.
 
-Versions are numbered like the profile writer's:
+### Writing an email
+
+An email has its own method, `backend/prompts/email_writer_v1.md` (the Email
+Agent Instruction), and its own contract, `EMAIL_CONTRACT` in `engine.py`. It
+does not run the proposal prompt. Edit the craft in the prompt file; change
+how it runs here through the contract. The client never gave their address,
+so the email first has to read as a courteous note, not a cold pitch. The
+shape is:
+
+1. **Greeting**: the person's first name ("Hi Irene,"), else "Hi <company>
+   team,", else "Hello,".
+2. **Opening and hook**: one honest courtesy for the direct contact ("I hope
+   you don't mind me reaching out directly."), then the client's build in
+   their own words and the one detail that is most interesting about it. No
+   claimed referral or past conversation, and no word on how the address was
+   found.
+3. **Intro**: title, years and speciality, then the most recent company (the
+   role ending "Present", else the latest end date), one real thing built
+   there, and the two to four skills from it that matter most for this build.
+4. **Approach**: two to four sentences on how the freelancer would build
+   theirs: the pieces to connect, the constraint that shapes it, what it
+   gives them.
+5. **Close**: interest in the next concrete piece, and one low-effort ask.
+6. **Sign-off**: "Best regards," and the freelancer's full name.
+
+The body is 180–260 words (never over 300) with three to five short **bold**
+phrases on the hook detail, the proof, the approach's priority and the ask.
+The model writes `**bold**`, which `from_markdown` stores as Unicode bold.
+Copying an email (portal and extension) also puts an HTML twin on the
+clipboard, with those letters plain again inside `<b>`, so Gmail or Outlook
+pastes real bold. A plain-text box still gets the Unicode look. The subject
+is under nine words and carries no markup.
+The instruction says who it is to ("To Irene, irene@acme.com"); an address
+whose local part is plainly a first name gives that name, a role address
+(hello@, info@) gives none. The title and skills are always the best match
+for the posting: from the profile when one is picked, else the title and
+the two to four skills the posting centres on. Past facts (company, years,
+what was built, figures) only ever come from the profile or the
+instruction. With no latest company to name, the intro leaves them out and
+the approach paragraph carries the proof, so a no-profile email is ready to
+send with no placeholders. `lead` (role,
+company, skills, `basis`: `profile`, `instructions`, `posting`) shows on the
+page as **Intro leads with**; `posting` is badged "Matched to the posting".
+An email answers no screening questions, bids nothing and costs no connects.
+
+### Versions
+
+Both kinds number their versions like the profile writer:
 
 | Action | Version |
 |---|---|
@@ -308,7 +553,8 @@ Versions are numbered like the profile writer's:
 | Instructions after that save | 2.1, 2.2, ... then Save is 2 |
 
 - `proposal_versions` holds both kinds (`minor` 0 is a save). `document` is
-  the letter and answers plus the writer's notes: `read`, `spike`,
+  the writing (`subject` for an email, the letter, the answers) plus the
+  writer's notes: `read`, `spike` (a letter) or `lead` (an email),
   `questions`, `change_note`, `researched`.
 - `proposals.version_id` is the version the row's letter and answers came
   from. A landed draft writes the row and points at itself; a save points at

@@ -24,22 +24,20 @@ export interface CapturedJob {
   text: string;
 }
 
-// "~021858964253717283346", or "~01" and hex for older postings.
-const KEY = /~0[12][0-9a-f]{10,40}/i;
+// A posting is its id: the 21 digits after "~" in every address Upwork gives it,
+// "~022124710128118594570". The slug, the query and the page around it are not.
+const ID = /~(\d{21})(?!\d)/;
 
 // Where postings are listed or shown. Proposals, messages, contracts and the
 // account pages are never read: what is on them is the user's own business.
 const JOB_PAGES = /^\/(nx\/search\/jobs|nx\/find-work|nx\/jobs|jobs\/|freelance-jobs\/|ab\/jobs\/)/;
-// A posting's own address: /jobs/~key, a slide-over's .../details/~key, /freelance-jobs/...~key.
-const JOB_PATH = /\/(jobs|details|freelance-jobs|job)\/.*~0[12][0-9a-f]{10,}/i;
-// A page that is one posting and nothing else: no list behind it, unlike a slide-over.
-const OWN_PAGE = /^\/(jobs|freelance-jobs|ab\/jobs)\/.*~0[12][0-9a-f]{10,}/i;
+// A link to a posting: /jobs/Title_~id, a slide-over's .../details/~id, /freelance-jobs/...~id.
+const JOB_PATH = /\/(jobs|details|freelance-jobs|job)\/.*~\d{21}/;
+// A posting open in the tab: its own page, or the slide-over a search or feed
+// opens (.../details/~id). Either way it is that posting and nothing else.
+const OPEN_PAGE = /^\/(jobs|freelance-jobs|ab\/jobs)\/.*~\d{21}|\/details\/~\d{21}/;
 // Upwork's proposal form for a posting. Never read - it is the user's own draft.
-const APPLY_PAGE = /^\/nx\/proposals\/job\/~0[12][0-9a-f]{10,}/i;
-// A client's past contracts, on a posting's page. Their links go to closed jobs
-// and to the freelancers who did them - never to a posting anyone can bid on.
-const HISTORY_TITLE = '[data-test="work-history-title"]';
-const HISTORY_LIST = '[data-test="jobs"]';
+const APPLY_PAGE = /^\/nx\/proposals\/job\/~\d{21}/;
 
 const DESCRIPTION = [
   '[data-test="Description"]',
@@ -65,29 +63,50 @@ const DETAIL_ROOTS = [
 ].join(",");
 const NOT_A_TITLE = /^(about the client|similar jobs|activity on this job|skills and expertise|summary|job details)$/i;
 
+/** The posting id in a URL or path - "022124710128118594570" - or null. */
 export function jobKey(text: string | null | undefined): string | null {
-  const match = text?.match(KEY);
-  return match ? match[0].toLowerCase() : null;
+  return text?.match(ID)?.[1] ?? null;
+}
+
+/** A posting's own page, from its id alone. */
+export function jobUrl(key: string): string {
+  return `https://www.upwork.com/jobs/~${key}`;
+}
+
+/** Upwork's proposal form for a posting, from its id alone. */
+export function applyUrl(key: string): string {
+  return `https://www.upwork.com/nx/proposals/job/~${key}/apply/`;
 }
 
 export function readsJobs(location: Location): boolean {
   return location.hostname.endsWith("upwork.com") && JOB_PAGES.test(location.pathname);
 }
 
-/**
- * The one posting a tab is about - its own page, a list's slide-over, or its
- * proposal form - or null for a list. The panel focuses on that posting alone.
- */
-export function postingIn(url: string | undefined): string | null {
-  let path: string;
+function pathOf(url: string | undefined): string | null {
   try {
     const parsed = new URL(url ?? "");
-    if (parsed.hostname !== "www.upwork.com") return null;
-    path = parsed.pathname;
+    return parsed.hostname === "www.upwork.com" ? parsed.pathname : null;
   } catch {
     return null;
   }
-  return OWN_PAGE.test(path) || APPLY_PAGE.test(path) || /\/details\/~/i.test(path) ? jobKey(path) : null;
+}
+
+/**
+ * The posting open in a tab - its own page or a search's slide-over, alike -
+ * or null. This is what is captured alone and what the client watch follows.
+ */
+export function openPosting(url: string | undefined): string | null {
+  const path = pathOf(url);
+  return path && OPEN_PAGE.test(path) ? jobKey(path) : null;
+}
+
+/**
+ * The one posting a tab is about - an open posting, or its proposal form - or
+ * null for a list. The panel focuses on that posting alone.
+ */
+export function postingIn(url: string | undefined): string | null {
+  const path = pathOf(url);
+  return path && APPLY_PAGE.test(path) ? jobKey(path) : openPosting(url);
 }
 
 /** Upwork's proposal form, where a letter is pasted rather than a posting read. */
@@ -107,6 +126,40 @@ function visibleText(el: Element, cap = 60_000): string {
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter(Boolean)
     .join("\n")
+    .slice(0, cap);
+}
+
+const BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|SECTION|ARTICLE|BLOCKQUOTE|PRE|TR|BUTTON)$/;
+
+/**
+ * The text as the client wrote it, line breaks and blank lines kept. A search
+ * tile styles its description to collapse newlines, so the rendered text
+ * (innerText) runs every paragraph together; the DOM itself still holds them.
+ */
+function writtenText(el: Element, cap: number): string {
+  let out = "";
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += (node as Text).data;
+      return;
+    }
+    if (!(node instanceof Element) || /^(SCRIPT|STYLE|TEMPLATE)$/.test(node.tagName)) return;
+    if (node.tagName === "BR") {
+      out += "\n";
+      return;
+    }
+    const block = BLOCK.test(node.tagName);
+    if (block) out += "\n";
+    node.childNodes.forEach(walk);
+    if (block) out += "\n";
+  };
+  walk(el);
+  return out
+    .split("\n")
+    .map((line) => line.replace(/[^\S\n]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
     .slice(0, cap);
 }
 
@@ -135,16 +188,6 @@ function keysUnder(el: Element): Set<string> {
     if (key) keys.add(key);
   }
   return keys;
-}
-
-/** The blocks listing a client's past contracts: each from its heading to the list it opens. */
-function histories(doc: Document): Element[] {
-  return Array.from(doc.querySelectorAll(HISTORY_TITLE), (heading) => {
-    for (let node = heading.parentElement, i = 0; node && i < 5; node = node.parentElement, i++) {
-      if (node.querySelector(HISTORY_LIST)) return node;
-    }
-    return heading.parentElement ?? heading;
-  });
 }
 
 /**
@@ -221,7 +264,7 @@ function capture(root: Element, key: string, view: CapturedJob["view"], url: str
     view,
     url,
     title: titleText,
-    description: description ? visibleText(description, 30_000) : null,
+    description: description ? writtenText(description, 30_000) : null,
     skills: skills(root),
     labels: labels(root, description),
     text: visibleText(root),
@@ -229,39 +272,34 @@ function capture(root: Element, key: string, view: CapturedJob["view"], url: str
 }
 
 /** The posting open on this page (its own page, or a search's slide-over), if any. */
-function detail(doc: Document, location: Location): { job: CapturedJob; root: Element } | null {
-  const key = jobKey(location.pathname);
+function detail(doc: Document, location: Location): CapturedJob | null {
+  const key = openPosting(location.href);
   if (!key) return null;
   const candidates = Array.from(doc.querySelectorAll(DETAIL_ROOTS)).filter((el) => visibleText(el, 400).length > 200);
   const root = candidates[0] ?? doc.querySelector("main") ?? doc.body;
   const pageTitle = doc.title.split(/\s+[-|–]\s+/)[0];
-  return { job: capture(root, key, "detail", `https://www.upwork.com/jobs/${key}`, title(root, pageTitle)), root };
+  return capture(root, key, "detail", jobUrl(key), title(root, pageTitle));
 }
 
-/** Every posting on the page: the open one, and each tile listed. */
+/**
+ * What this page sends to the shared list. A posting open - its own page or a
+ * search's slide-over - is the posting the user opened, so it goes alone: not
+ * the list behind it, its "similar jobs" rail, or the client's other jobs.
+ * Otherwise every posting the list shows, one tile each.
+ */
 export function harvest(doc: Document, location: Location): CapturedJob[] {
   if (!readsJobs(location)) return [];
-  const out: CapturedJob[] = [];
   const open = detail(doc, location);
-  if (open) out.push(open.job);
-  // A posting's own page is that posting alone: its "similar jobs" rail and the
-  // client's other openings are not what the user opened, so they are not sent.
-  if (open && OWN_PAGE.test(location.pathname)) return out;
+  if (open) return [open];
 
+  const out: CapturedJob[] = [];
   const seen = new Set<string>();
-  const body = doc.body;
-  const past = histories(doc);
   for (const link of doc.querySelectorAll<HTMLAnchorElement>("a[href]")) {
     const key = postingKey(link);
     if (!key || seen.has(key)) continue;
-    // Links to the open posting are its own: Apply and Save, and on a search the
-    // paging and sorting links, which carry the open slide-over in their address.
-    if (open && key === open.job.upwork_id) continue;
-    if (past.some((block) => block.contains(link))) continue;
     seen.add(key);
-    const tile = tileOf(link, key, body);
-    const url = new URL(link.href);
-    out.push(capture(tile, key, "tile", `${url.origin}${url.pathname}`, (link.textContent ?? "").replace(/\s+/g, " ").trim() || title(tile)));
+    const tile = tileOf(link, key, doc.body);
+    out.push(capture(tile, key, "tile", jobUrl(key), (link.textContent ?? "").replace(/\s+/g, " ").trim() || title(tile)));
   }
   return out;
 }

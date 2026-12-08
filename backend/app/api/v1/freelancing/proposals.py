@@ -15,7 +15,12 @@ from sqlalchemy import select
 
 from app.core.deps import CurrentUser, Session
 from app.core.timezone import utc_now
+from app.freelancing.capture import extras as job_extras
+from app.freelancing.proposals import engine
 from app.freelancing.proposals.engine import VERSION
+from app.llm.provider import LLMRequest
+from app.llm.streaming import streamed_turn
+from app.models.user import User
 from app.freelancing.proposals.versions import (
     delete_version,
     record_save,
@@ -26,7 +31,7 @@ from app.freelancing.services import jobs
 from app.freelancing.services.tracking import ensure_track, set_stage, untrack
 from app.llm.factory import get_provider
 from app.llm.provider import MissingCredentialError
-from app.models.enums import FreelanceTrackStage, GenerationKind, ProposalStatus
+from app.models.enums import FreelanceTrackStage, GenerationKind, ProposalKind, ProposalStatus
 from app.models.freelancing import (
     FreelanceJob,
     FreelanceJobTrack,
@@ -34,8 +39,11 @@ from app.models.freelancing import (
     Proposal,
     ProposalVersion,
 )
+from app.models.generation import Generation
 from app.schemas.common import Page
 from app.schemas.freelancing import (
+    AnswerRegenIn,
+    AnswerRegenOut,
     JobBrief,
     ProposalCreate,
     ProposalGenerated,
@@ -124,6 +132,7 @@ async def list_proposals(
     user: CurrentUser,
     session: Session,
     job_id: uuid.UUID | None = Query(default=None),
+    kind: ProposalKind | None = Query(default=None),
     status_filter: ProposalStatus | None = Query(default=None, alias="status"),
     limit: int = Query(default=100, ge=1, le=300),
     offset: int = Query(default=0, ge=0),
@@ -131,6 +140,8 @@ async def list_proposals(
     stmt = select(Proposal).where(Proposal.user_id == user.id)
     if job_id:
         stmt = stmt.where(Proposal.job_id == job_id)
+    if kind:
+        stmt = stmt.where(Proposal.kind == kind)
     if status_filter:
         stmt = stmt.where(Proposal.status == status_filter)
     rows = list(await session.scalars(stmt.order_by(Proposal.created_at.desc()).limit(limit).offset(offset)))
@@ -146,11 +157,13 @@ async def create_proposal(body: ProposalCreate, user: CurrentUser, session: Sess
     row = Proposal(
         user_id=user.id,
         job_id=job.id,
+        kind=body.kind,
         profile_id=profile.id if profile else None,
         bid_type=body.bid_type,
         bid_amount=body.bid_amount,
         bid_currency=body.bid_currency,
         connects_estimate=body.connects_estimate,
+        subject=body.subject,
         cover_letter_markdown=body.cover_letter_markdown,
         answers=[a.model_dump() for a in body.answers],
         engine_version="manual",
@@ -168,7 +181,7 @@ async def create_proposal(body: ProposalCreate, user: CurrentUser, session: Sess
 
 @router.post("/generate", response_model=ProposalGenerated, status_code=status.HTTP_202_ACCEPTED)
 async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session: Session) -> ProposalGenerated:
-    """Queue the next draft: the first from the posting and profile, or a revision of ``based_on_id``."""
+    """Queue the next draft: the first from the posting (and the profile, if one is picked), or a revision of ``based_on_id``."""
     job = await _job(session, user, body.job_id)
     profile = await _profile(session, user, body.profile_id)
     try:
@@ -177,8 +190,9 @@ async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session
     except MissingCredentialError as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"code": exc.code, "message": "Add an AI provider key in Settings to write a proposal."},
+            detail={"code": exc.code, "message": "Add an AI provider key in Settings to use the writer."},
         ) from exc
+    references = [r.model_dump() for r in body.references or []]
     if body.proposal_id:
         proposal = await _owned(session, user, body.proposal_id)
         if proposal.job_id != job.id:
@@ -194,10 +208,16 @@ async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session
             base = await session.get(ProposalVersion, body.based_on_id)
             if base is None or base.proposal_id != proposal.id:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Version not found")
+            if body.references is None and base.generation_id:
+                # The picks belong to the proposal: a revision sent without them
+                # (the portal's editor) keeps the ones its draft was written with.
+                written_by = await session.get(Generation, base.generation_id)
+                references = ((written_by.input or {}) if written_by else {}).get("references") or []
     else:
         proposal = Proposal(
             user_id=user.id,
             job_id=job.id,
+            kind=body.kind,
             profile_id=profile.id if profile else None,
             engine_version="pending",
         )
@@ -216,6 +236,7 @@ async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session
             "based_on_id": str(body.based_on_id) if body.based_on_id else None,
             "instruction": (body.instruction or "").strip(),
             "current": body.current.model_dump(mode="json") if body.current else None,
+            "references": references,
         },
         key=idempotency_key("proposal", proposal.id, body.instruction, utc_now().replace(microsecond=0)),
     )
@@ -225,7 +246,7 @@ async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session
         generation_id=generation.id,
         proposal_id=proposal.id,
         status=generation.status.value,
-        engine_version=VERSION,
+        engine_version=VERSION[proposal.kind],
     )
 
 
@@ -313,6 +334,71 @@ async def _mark_submitted(session: Session, user: CurrentUser, row: Proposal) ->
         track.connects_spent = row.connects_estimate
     if track.stage in (FreelanceTrackStage.FOCUSED, FreelanceTrackStage.PROPOSAL_DRAFTED):
         await set_stage(session, track, FreelanceTrackStage.SUBMITTED, reason="proposal submitted")
+
+
+@router.post("/{proposal_id}/answer", response_model=AnswerRegenOut)
+async def regen_answer(proposal_id: uuid.UUID, body: AnswerRegenIn, user: CurrentUser, session: Session) -> AnswerRegenOut:
+    """Regenerate one screening-question answer in place.
+
+    Returns the new answer text without writing a new version. The portal or
+    extension applies it to its local state; the user saves the proposal to
+    persist it.
+    """
+    from app.freelancing.profile_import import _json_object as json_object
+
+    proposal = await _owned(session, user, proposal_id)
+    job = await session.get(FreelanceJob, proposal.job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    questions = job_extras(job.raw)["screening_questions"]
+    if body.question_index >= len(questions):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Question index out of range")
+    question = questions[body.question_index]
+
+    cover_letter = proposal.cover_letter_markdown or ""
+    references: list[dict] = []
+    if body.version_id:
+        version = await session.get(ProposalVersion, body.version_id)
+        if version is None or version.proposal_id != proposal.id:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Version not found")
+        doc = version.document or {}
+        references = [r for r in doc.get("references") or [] if isinstance(r, dict) and r.get("url")]
+        cover_letter = doc.get("cover_letter_markdown") or cover_letter
+
+    profile = await session.get(FreelancerProfile, proposal.profile_id) if proposal.profile_id else None
+    user_row = await session.get(User, user.id)
+    provider = await get_provider(session, user.id, "heavy", pinned=engine.MODEL)
+
+    async def _noop(_): pass
+
+    response = await streamed_turn(
+        provider,
+        LLMRequest(
+            purpose="answer_regen",
+            system=engine.SYSTEM[ProposalKind.PROPOSAL],
+            messages=[{"role": "user", "content": engine.answer_turn(
+                job=job,
+                question=question,
+                cover_letter=cover_letter,
+                references=references or None,
+                profile=profile,
+                name=user_row.display_name if user_row else None,
+                instruction=body.instruction,
+            )}],
+            output_schema=engine.ANSWER,
+            max_output_tokens=4000,
+            effort="medium",
+            timeout_s=120.0,
+        ),
+        _noop,
+    )
+
+    raw = response.parsed if isinstance(response.parsed, dict) else json_object(response.text)
+    if not raw or not str(raw.get("answer", "")).strip():
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="The writer came back empty. Try again.")
+
+    answer_text = engine.process_answer(raw["answer"], engine.portfolio_links(references, [], profile))
+    return AnswerRegenOut(question=question, answer=answer_text)
 
 
 @router.delete("/{proposal_id}", status_code=status.HTTP_204_NO_CONTENT)

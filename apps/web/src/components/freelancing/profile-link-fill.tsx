@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { request } from "@/lib/api";
 import { readUpworkProfile, type ProfileRead } from "@/lib/extension-bridge";
-import type { PortfolioItem, SpecializedProfile } from "@/lib/freelancing";
+import type { EducationEntry, PortfolioItem, SpecializedProfile, WorkEntry } from "@/lib/freelancing";
 
 /** The form's fields as read off a profile's Upwork pages. Nothing is saved yet. */
 export interface FreelancerProfileDraft {
@@ -22,6 +22,8 @@ export interface FreelancerProfileDraft {
   skills: string[];
   portfolio: PortfolioItem[];
   specialized_profiles: SpecializedProfile[];
+  work_history: WorkEntry[];
+  education: EducationEntry[];
   raw_profile_markdown: string | null;
 }
 
@@ -85,6 +87,8 @@ function summary(draft: FreelancerProfileDraft): string {
     count(draft.skills.length, "skill"),
     count(draft.portfolio.length, "portfolio item"),
     count(draft.specialized_profiles.length, "specialized profile"),
+    count(draft.work_history.length, "role"),
+    count(draft.education.length, "school"),
     draft.raw_profile_markdown && "notes",
   ].filter((part): part is string => Boolean(part));
   const text = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");

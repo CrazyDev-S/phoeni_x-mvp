@@ -79,6 +79,8 @@ class GenerationKind(StrEnum):
     PROPOSAL = "proposal"
     # Freelancing: a profile version written or revised from the user's instruction.
     PROFILE = "profile"
+    # Freelancing: live products like a posting's, found on the web for its shared row.
+    PORTFOLIO = "portfolio"
 
 
 class GenerationStatus(StrEnum):
@@ -181,3 +183,10 @@ class ProposalStatus(StrEnum):
     READY = "ready"
     SUBMITTED = "submitted"
     ARCHIVED = "archived"
+
+
+class ProposalKind(StrEnum):
+    """What the writer writes for a posting: Upwork's cover letter, or an email to the client."""
+
+    PROPOSAL = "proposal"
+    EMAIL = "email"

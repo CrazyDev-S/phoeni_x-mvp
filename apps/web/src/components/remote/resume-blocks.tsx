@@ -134,14 +134,17 @@ export function Block({ block, data }: { block: PreviewBlock; data: ResumePrevie
       return (
         <div style={{ ...css, display: "flex", alignItems: "flex-end", gap: "1em" }}>
           <span style={{ flex: 1, minWidth: 0 }}>
-            <span style={{ fontWeight: 700 }}>{block.text}</span>
+            {block.text}
             {block.rest && (
-              <span style={{ fontStyle: layout.rest_italic ? "italic" : "normal" }}>{block.rest}</span>
+              <span style={{ fontWeight: 400, fontStyle: layout.rest_italic ? "italic" : "normal" }}>
+                {block.rest}
+              </span>
             )}
           </span>
           {block.right && (
             <span
               style={{
+                fontWeight: 400,
                 fontStyle: layout.date_italic ? "italic" : "normal",
                 color: `#${layout.date_color}`,
                 whiteSpace: "nowrap",

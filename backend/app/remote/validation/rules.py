@@ -385,9 +385,10 @@ def dossier_provenance(context: Context) -> list[Finding]:
             findings.append(
                 Finding(
                     "DOSSIER_PROVENANCE", "error",
-                    f"dossier for '{e.company}' carries no source URL",
+                    f"research found no source for '{e.company}'",
                     "ledger.dossiers", e.company,
-                    "Add at least one retrieved source, or mark it unverified.",
+                    "Regenerate to research it again, or replace it with an "
+                    "employer you can verify.",
                 )
             )
     return findings

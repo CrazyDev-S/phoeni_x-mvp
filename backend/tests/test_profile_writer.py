@@ -27,7 +27,7 @@ def reply(title: str, summary: str) -> str:
             "summary": summary,
             "skills": ["Flutter", "Dart", "flutter", "Firebase"],
             "hourly_rate": "$85/hr",
-            "work_history": [{"company": "Calmly", "role": "Lead", "story": "Built it."}],
+            "work_history": [{"company": "Calmly", "role": "Lead", "description": "Built it."}],
             "education": [],
             "portfolio_direction": [],
             "cert_roadmap": [],
@@ -94,13 +94,15 @@ async def test_drafts_count_toward_the_next_save(client, auth, monkeypatch) -> N
     use(monkeypatch, writer)
 
     # A profile not created yet keeps its drafts until it is.
-    await write(client, auth, instruction="8 years Flutter, $85/hr, Thailand", material={"raw_profile_markdown": "Calmly, 2021-2024"})
+    await write(client, auth, instruction="8 years Flutter, $85/hr, Thailand",
+                material={"work_history": [{"company": "Calmly", "role": "Lead", "duration": "2021 – 2024"}]})
     first = (await thread(client, auth))[0]
     assert labels([first]) == ["1.1"]
     assert first["document"]["title"] == "Flutter Developer · Offline-First"
     assert first["document"]["skills"] == ["Flutter", "Dart", "Firebase"]
     assert first["document"]["hourly_rate"] == 85
-    assert "Calmly, 2021-2024" in writer.turns[0] and "<current_version>" not in writer.turns[0]
+    assert "- Lead · Calmly · 2021 – 2024" in writer.turns[0] and "<current_version>" not in writer.turns[0]
+    assert first["document"]["work_history"][0]["description"] == "Built it."
 
     await write(client, auth, instruction="More technical summary", based_on_id=first["id"],
                 material={"title": "My own title", "overview": "First."})
@@ -111,7 +113,8 @@ async def test_drafts_count_toward_the_next_save(client, auth, monkeypatch) -> N
 
     created = await client.post(
         "/api/v1/freelancing/profiles",
-        json={"name": "Flutter", "title": "Edited by hand", "overview": "Second.", "version_id": drafts[1]["id"]},
+        json={"name": "Flutter", "title": "Edited by hand", "overview": "Second.", "version_id": drafts[1]["id"],
+              "work_history": [{"company": "Calmly", "role": "Lead engineer"}]},
         headers=auth,
     )
     profile = created.json()
@@ -120,7 +123,9 @@ async def test_drafts_count_toward_the_next_save(client, auth, monkeypatch) -> N
     assert labels(saved) == ["1.1", "1.2", "1"]
     # The save keeps the draft's other sections under the form's own fields.
     assert saved[-1]["document"]["title"] == "Edited by hand"
-    assert saved[-1]["document"]["work_history"][0]["company"] == "Calmly"
+    assert saved[-1]["document"]["work_history"][0]["role"] == "Lead engineer"
+    assert saved[-1]["document"]["brief"]["stack"] == "Flutter + Firebase"
+    assert profile["work_history"][0]["role"] == "Lead engineer" and profile["education"] == []
     assert await thread(client, auth) == []
 
     # Saving with nothing changed is not a new version.

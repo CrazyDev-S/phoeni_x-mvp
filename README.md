@@ -42,7 +42,7 @@ All three surfaces build and run.
 | **Remote** — Tailoring (job- and instruction-based), applications, interview stages | Done |
 | **Remote** — Chrome MV3 side panel (5 tabs, scan + fill engines, many tabs at once) | Done |
 | **Freelancing** — Shared Upwork job list: the extension captures postings as people browse, one row per Upwork job id, race-free registration, Upwork's wording read on the server | Done |
-| **Freelancing** — Phase 1: browse and filter the shared list as you type, focus, hide (per user), saved searches, "open to my country" | Done |
+| **Freelancing** — Phase 1: browse and filter the shared list as you type, in pages, with a detail panel; read/unread, focus, hide (per user); delete (for everyone, undoable); saved searches, "open to my country" | Done |
 | **Freelancing** — Phase 2 (initial): freelancer profiles, proposals, the engine seam + a template engine | Done — awaiting the prompt |
 | **Freelancing** — Phase 3: tracking focused jobs through the bidding pipeline, with history | Done |
 | **Shared** — Calendar and job maintenance, for applications, maintained jobs and freelancing bids | Done |
@@ -216,7 +216,7 @@ backend/prompts/  resume_generator_v1.md (frozen), proposal_generator_v1.md (pla
 apps/web/src/app/
   page.tsx                       the portal picker
   remote/                        overview, resumes, tailor, applications, + calendar, maintenance, interview
-  freelancing/                   overview, jobs, jobs/[id], proposals, proposals/[id], tracking, profile, + calendar, maintenance, interview
+  freelancing/                   overview, jobs (+ detail panel), proposals, proposals/[id], tracking, profile, + calendar, maintenance, interview
   settings/                      account-level, outside both portals
 apps/web/src/components/
   remote/ freelancing/ shared/   per category; shared/ holds the calendar, maintenance and interview pages that both portals mount
@@ -250,7 +250,7 @@ redirect to their `/remote/...` homes.
   kept, so a change to Upwork's pages is a backend fix, not an extension
   release, and old captures can be re-read.
 - **A job is shared; a mark is not.** One `freelance_jobs` row per Upwork job
-  id for everyone; focus and hidden are per user (`freelance_job_marks`), as
+  id for everyone; read, focus and hidden are per user (`freelance_job_marks`), as
   are tracks and proposals.
 - **Track stage changes go through `set_stage`**, so the history and the
   proposal's own status cannot drift.

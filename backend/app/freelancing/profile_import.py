@@ -33,13 +33,14 @@ Page 1 is the link the user gave. Any further pages are other views of that
 freelancer which page 1 links to, usually their specialized profiles.
 
 Rules:
-- Copy, do not write. The title, overview, skills, portfolio and specialized
-  profiles are copied VERBATIM from the pages, keeping the overview's
-  paragraphs and line breaks. Never improve, shorten, summarise or translate.
+- Copy, do not write. The title, overview, skills, portfolio, specialized
+  profiles, employment history and education are copied VERBATIM from the
+  pages, keeping the paragraphs and line breaks of the overview and each
+  role's description. Never improve, shorten, summarise or translate.
 - Never invent anything the pages do not show. A field they do not show is
   left empty.
-- The main fields (title, overview, hourly_rate, skills, portfolio) come from
-  page 1.
+- The main fields (title, overview, hourly_rate, skills, portfolio,
+  work_history, education) come from page 1.
 - specialized_profiles has one entry per specialized profile: each further
   page that is one, with its own title and overview, and any page 1 only
   names (a tab or a menu entry), with its name alone. The general profile
@@ -85,13 +86,35 @@ PROFILE = obj(
                 }
             )
         ),
+        "work_history": array(
+            obj(
+                {
+                    "company": text(),
+                    "role": text("The job title held there."),
+                    "location": text("City, Country, when shown."),
+                    "duration": text("The dates as shown, e.g. 'January 2021 - Present'."),
+                    "description": text("Verbatim."),
+                }
+            ),
+            "The employment history, in page order.",
+        ),
+        "education": array(
+            obj(
+                {
+                    "school": text(),
+                    "degree": text(),
+                    "field": text("The area of study."),
+                    "duration": text("The years attended, e.g. '2012 - 2016'."),
+                }
+            ),
+            "In page order.",
+        ),
         "notes_markdown": text(
             "Everything else on page 1 a proposal could cite, as short markdown "
             "sections in this order, each only when present: Stats (job success, "
-            "earnings, jobs, hours, badges such as Top Rated), Employment history, "
-            "Education, Certifications, Languages, Client feedback (at most the "
-            "five most recent, quoted with the job title). Facts only. Empty when "
-            "there is nothing."
+            "earnings, jobs, hours, badges such as Top Rated), Certifications, "
+            "Languages, Client feedback (at most the five most recent, quoted with "
+            "the job title). Facts only. Empty when there is nothing."
         ),
     }
 )
@@ -100,6 +123,15 @@ PROFILE = obj(
 _MAX_SKILLS = 100
 _MAX_PORTFOLIO = 50
 _MAX_SPECIALIZED = 10
+WORK_LIMITS = {
+    "company": 200,
+    "role": 200,
+    "location": 200,
+    "duration": 100,
+    "employment_type": 40,
+    "description": 4000,
+}
+EDUCATION_LIMITS = {"school": 200, "degree": 200, "field": 200, "duration": 100}
 _RATE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 
 
@@ -173,8 +205,23 @@ def _draft(data: dict) -> FreelancerProfileDraft:
         skills=skills[:_MAX_SKILLS],
         portfolio=portfolio[:_MAX_PORTFOLIO],
         specialized_profiles=specialized[:_MAX_SPECIALIZED],
+        work_history=entries(data["work_history"], WORK_LIMITS, 20),
+        education=entries(data["education"], EDUCATION_LIMITS, 10),
         raw_profile_markdown=_clip(data["notes_markdown"], 40_000, keep_lines=True) or None,
     )
+
+
+def entries(items: list[dict], limits: dict[str, int], most: int) -> list[dict]:
+    """Employment or education entries clipped to the form's limits, blank ones dropped."""
+    kept = []
+    for item in items:
+        entry = {
+            key: _clip(str(item.get(key) or ""), limit, keep_lines=key == "description")
+            for key, limit in limits.items()
+        }
+        if any(entry.values()):
+            kept.append(entry)
+    return kept[:most]
 
 
 def _clip(value: str, limit: int, *, keep_lines: bool = False) -> str:

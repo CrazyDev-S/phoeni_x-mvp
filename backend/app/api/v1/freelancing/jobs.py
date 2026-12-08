@@ -5,9 +5,13 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
+from sqlalchemy import select
 
 from app.core.deps import CurrentUser, Session
+from app.freelancing import portfolio
 from app.freelancing.services import jobs
+from app.llm.factory import get_provider
+from app.llm.provider import MissingCredentialError
 from app.models.freelancing import FreelanceJob, FreelanceSavedSearch
 from app.schemas.common import Page
 from app.schemas.freelancing import (
@@ -16,12 +20,13 @@ from app.schemas.freelancing import (
     JobCard,
     JobDetail,
     JobFilter,
+    JobPage,
+    ReadAllOut,
     SavedSearchIn,
     SavedSearchOut,
 )
 
 router = APIRouter(prefix="/jobs", tags=["freelancing: jobs"])
-
 
 async def _job(session: Session, job_id: uuid.UUID) -> FreelanceJob:
     row = await jobs.get_job(session, job_id)
@@ -46,11 +51,23 @@ async def capture(body: CaptureIn, user: CurrentUser, session: Session) -> Captu
     return await jobs.register(session, user.id, body.jobs)
 
 
-@router.post("/search", response_model=Page[JobCard])
-async def search(body: JobFilter, user: CurrentUser, session: Session) -> Page[JobCard]:
+@router.post("/search", response_model=JobPage)
+async def search(body: JobFilter, user: CurrentUser, session: Session) -> JobPage:
     """The shared list, filtered. Answered from the database: instant, and free."""
     rows, total = await jobs.browse(session, user.id, body)
-    return Page(items=await jobs.cards(session, user.id, rows), total=total, limit=body.limit, offset=body.offset)
+    return JobPage(
+        items=await jobs.cards(session, user.id, rows),
+        total=total,
+        unread=await jobs.unread(session, user.id, body),
+        limit=body.limit,
+        offset=body.offset,
+    )
+
+
+@router.post("/read-all", response_model=ReadAllOut)
+async def read_all(body: JobFilter, user: CurrentUser, session: Session) -> ReadAllOut:
+    """Mark every posting the filter matches as read for this user, on every page."""
+    return ReadAllOut(read=await jobs.read_all(session, user.id, body))
 
 
 @router.get("", response_model=Page[JobCard])
@@ -112,6 +129,63 @@ async def get_job_by_key(upwork_id: str, user: CurrentUser, session: Session) ->
 @router.get("/{job_id}", response_model=JobDetail)
 async def get_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> JobDetail:
     return await jobs.detail(session, user.id, await _job(session, job_id))
+
+
+@router.delete("/{job_id}", response_model=JobCard)
+async def delete_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> JobCard:
+    """Out of the shared list for everyone. Proposals and tracks on it are kept."""
+    row = await _job(session, job_id)
+    await jobs.delete(session, user.id, row)
+    return await jobs.card(session, user.id, row)
+
+
+@router.post("/{job_id}/restore", response_model=JobCard)
+async def restore_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> JobCard:
+    row = await _job(session, job_id)
+    await jobs.restore(session, row)
+    return await jobs.card(session, user.id, row)
+
+
+@router.post("/{job_id}/portfolio", response_model=JobDetail)
+async def find_portfolio(job_id: uuid.UUID, user: CurrentUser, session: Session) -> JobDetail:
+    """Start a search of the web for live products like this posting, kept on it for everyone.
+
+    It runs on the worker; the posting's ``portfolio_search`` says it is running
+    until ``portfolio`` holds the new list. A search already running for the
+    posting, a teammate's included, is joined rather than started again.
+    """
+    # Locked, so two clicks at once start one search.
+    row = await session.scalar(
+        select(FreelanceJob).where(FreelanceJob.id == job_id).with_for_update().execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    running = await portfolio.newest(session, row.id)
+    if running is None or running.status not in portfolio.LIVE:
+        try:
+            # Said now rather than a minute into the run.
+            await get_provider(session, user.id, "heavy")
+        except MissingCredentialError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=portfolio.PROBLEMS["NO_PROVIDER_KEY"]
+            ) from exc
+        await portfolio.start(session, user.id, row)
+    return await jobs.detail(session, user.id, row)
+
+
+@router.post("/{job_id}/read", response_model=JobCard)
+async def read_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> JobCard:
+    """Read by this user only; every teammate has their own unread."""
+    row = await _job(session, job_id)
+    await jobs.mark_read(session, user.id, row.id, True)
+    return await jobs.card(session, user.id, row)
+
+
+@router.delete("/{job_id}/read", response_model=JobCard)
+async def unread_job(job_id: uuid.UUID, user: CurrentUser, session: Session) -> JobCard:
+    row = await _job(session, job_id)
+    await jobs.mark_read(session, user.id, row.id, False)
+    return await jobs.card(session, user.id, row)
 
 
 @router.post("/{job_id}/focus", response_model=JobCard)

@@ -220,6 +220,40 @@ UPGRADES = (
     "ALTER TABLE proposals ADD COLUMN IF NOT EXISTS version_id uuid "
     "CONSTRAINT fk_proposals_version_id_proposal_versions "
     "REFERENCES proposal_versions(id) ON DELETE SET NULL",
+    # 2026-11: each teammate reads the shared list for themselves, and a job can
+    # be deleted from it for everyone without taking anyone's proposals along.
+    "ALTER TABLE freelance_job_marks ADD COLUMN IF NOT EXISTS read_at timestamptz",
+    "ALTER TABLE freelance_jobs ADD COLUMN IF NOT EXISTS deleted_at timestamptz",
+    "ALTER TABLE freelance_jobs ADD COLUMN IF NOT EXISTS deleted_by_id uuid "
+    "CONSTRAINT fk_freelance_jobs_deleted_by_id_users REFERENCES users(id) ON DELETE SET NULL",
+    # 2026-11: the writer writes an email to the client as well as a cover letter.
+    "DO $$ BEGIN CREATE TYPE proposal_kind AS ENUM ('proposal', 'email'); "
+    "EXCEPTION WHEN duplicate_object THEN NULL; END $$",
+    "ALTER TABLE proposals ADD COLUMN IF NOT EXISTS kind proposal_kind NOT NULL DEFAULT 'proposal'",
+    "ALTER TABLE proposals ADD COLUMN IF NOT EXISTS subject text NOT NULL DEFAULT ''",
+    # 2026-11: a posting is its 21-digit id, without Upwork's "~". A copy made
+    # under the bare id before this ran (a server already on the new code) is
+    # the newer duplicate, so the original keeps the posting and its history.
+    # A key that is not an id (an old "~01" link, a freelancer's profile) is
+    # no posting anyone can bid on: it leaves the list, as a delete does.
+    "DELETE FROM freelance_jobs b USING freelance_jobs o WHERE o.upwork_id = '~' || b.upwork_id",
+    "UPDATE freelance_jobs SET upwork_id = substr(upwork_id, 2) WHERE upwork_id ~ '^~[0-9]{21}$'",
+    "UPDATE freelance_jobs SET deleted_at = now() "
+    "WHERE upwork_id !~ '^[0-9]{21}$' AND deleted_at IS NULL",
+    # 2026-11: a freelancer profile holds its employment history and education.
+    "ALTER TABLE freelancer_profiles ADD COLUMN IF NOT EXISTS work_history jsonb NOT NULL DEFAULT '[]'",
+    "ALTER TABLE freelancer_profiles ADD COLUMN IF NOT EXISTS education jsonb NOT NULL DEFAULT '[]'",
+    # Saves made before then held only the other form fields; give them both
+    # empty, so saving an unchanged profile still records nothing.
+    "UPDATE freelancer_profile_versions SET document = "
+    "document || '{\"work_history\": [], \"education\": []}'::jsonb "
+    "WHERE NOT document ? 'work_history'",
+    # 2026-11: a posting keeps the related portfolio last found for it.
+    "ALTER TABLE freelance_jobs ADD COLUMN IF NOT EXISTS portfolio jsonb",
+    # The search for it runs on the worker; a posting's newest one is looked up
+    # on every watch beat.
+    "CREATE INDEX IF NOT EXISTS ix_generations_job ON generations "
+    "((input->>'job_id'), created_at DESC)",
 )
 
 

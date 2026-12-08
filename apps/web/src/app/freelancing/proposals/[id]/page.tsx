@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Copy, ExternalLink, Eye, Save, Send, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, Eye, RotateCcw, Save, Send, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -49,6 +49,7 @@ import {
   type ProposalVersion,
   type ProposalVersions,
 } from "@/lib/proposal-writer";
+import { copyStyled } from "@/lib/text-styles";
 import { cn } from "@/lib/utils";
 
 const NO_PROFILE = "__none";
@@ -82,6 +83,7 @@ function ProposalEditor() {
   });
 
   const [activeEditorTab, setActiveEditorTab] = useState<"write" | "review" | "compare">("write");
+  const [subject, setSubject] = useState("");
   const [letter, setLetter] = useState("");
   const [answers, setAnswers] = useState<ProposalAnswer[]>([]);
   const [bidType, setBidType] = useState<string>("");
@@ -91,6 +93,7 @@ function ProposalEditor() {
   const [profileId, setProfileId] = useState("");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [regenningAnswer, setRegenningAnswer] = useState<number | null>(null);
   const loadedVersion = useRef<string | null>(null);
   const letterRef = useRef<HTMLTextAreaElement>(null);
 
@@ -101,6 +104,7 @@ function ProposalEditor() {
     const version = `${data.updated_at}:${data.version_id}`;
     if (loadedVersion.current === version) return;
     loadedVersion.current = version;
+    setSubject(data.subject);
     setLetter(data.cover_letter_markdown);
     setAnswers(data.answers);
     setBidType(data.bid_type ?? "");
@@ -120,9 +124,10 @@ function ProposalEditor() {
     [queryClient, id],
   );
 
-  /** Put a version's letter and answers in the editor; Save makes it the next whole version. */
+  /** Put a version's writing in the editor; Save makes it the next whole version. */
   const applyVersion = useCallback(
     (version: ProposalVersion) => {
+      setSubject(version.document.subject ?? "");
       setLetter(version.document.cover_letter_markdown);
       setAnswers(version.document.answers);
       setActiveId(version.id);
@@ -136,6 +141,7 @@ function ProposalEditor() {
       request<Proposal>(`/api/v1/freelancing/proposals/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
+          subject,
           cover_letter_markdown: letter,
           answers,
           bid_type: bidType || null,
@@ -148,7 +154,7 @@ function ProposalEditor() {
       }),
     onSuccess: (next) => {
       onChanged(next);
-      toast.success("Proposal saved");
+      toast.success(next.kind === "email" ? "Email saved" : "Proposal saved");
     },
   });
 
@@ -159,13 +165,36 @@ function ProposalEditor() {
     },
     onSuccess: (next) => {
       onChanged(next);
-      toast.success("Marked as submitted");
+      toast.success(next.kind === "email" ? "Marked as sent" : "Marked as submitted");
     },
   });
 
-  const copyText = () => {
-    void navigator.clipboard.writeText(letter);
-    toast.success("Copied, ready to paste into Upwork");
+  // An email's body goes to a mail app, which pastes real bold; Upwork's box
+  // keeps only plain text, so a letter is copied as its Unicode characters.
+  const regenAnswer = async (index: number) => {
+    setRegenningAnswer(index);
+    try {
+      const result = await request<{ answer: string; question: string }>(
+        `/api/v1/freelancing/proposals/${id}/answer`,
+        {
+          method: "POST",
+          body: JSON.stringify({ question_index: index, version_id: activeId }),
+        },
+      );
+      setAnswers((prev) => prev.map((a, i) => (i === index ? { ...a, answer: result.answer } : a)));
+      setDirty(true);
+    } catch {
+      toast.error("Could not regenerate the answer. Try again.");
+    } finally {
+      setRegenningAnswer(null);
+    }
+  };
+
+  const copy = (text: string, what: string, rich = false) => {
+    void (rich ? copyStyled(text) : navigator.clipboard.writeText(text));
+    toast.success(`${what} copied`, {
+      description: data?.kind === "email" ? "Ready to paste into your email." : "Ready to paste into Upwork.",
+    });
   };
 
   if (isLoading || !data) {
@@ -179,6 +208,8 @@ function ProposalEditor() {
   }
 
   const active = versions.data?.items.find((v) => v.id === activeId) ?? null;
+  const email = data.kind === "email";
+  const noun = email ? "email" : "proposal";
   const wordCount = letter.trim() ? letter.trim().split(/\s+/).filter(Boolean).length : 0;
   const job = data.job;
   const answered = answers.filter((a) => a.answer.trim()).length;
@@ -205,15 +236,15 @@ function ProposalEditor() {
   return (
     <div className="space-y-3">
       <PageHero
-        title="Proposal"
+        title={email ? "Email" : "Proposal"}
         back="/freelancing/proposals"
         stats={stats}
         badge={<Badge variant={badge.variant}>{badge.text}</Badge>}
         actions={
           <>
             <ConfirmDelete
-              label={job?.title || "this proposal"}
-              description="This permanently removes the proposal, all its versions and its place in your pipeline. This cannot be undone."
+              label={job?.title || `this ${noun}`}
+              description={`This permanently removes the ${noun}, all its versions and its place in your pipeline. This cannot be undone.`}
               onDelete={async () => {
                 await request(`/api/v1/freelancing/proposals/${id}`, { method: "DELETE" });
               }}
@@ -223,7 +254,7 @@ function ProposalEditor() {
                 router.push("/freelancing/proposals");
               }}
               trigger={
-                <Button variant="ghost" size="icon" aria-label="Delete proposal" className="hover:text-destructive">
+                <Button variant="ghost" size="icon" aria-label={`Delete ${noun}`} className="hover:text-destructive">
                   <Trash2 />
                 </Button>
               }
@@ -234,7 +265,7 @@ function ProposalEditor() {
             </Button>
             <Button variant="brand" onClick={() => submit.mutate()} disabled={submit.isPending || !letter.trim()}>
               {submit.isPending ? <Spinner /> : <Send />}
-              Mark submitted
+              {email ? "Mark sent" : "Mark submitted"}
             </Button>
           </>
         }
@@ -250,13 +281,40 @@ function ProposalEditor() {
             proposal={data}
             profileId={profileId || null}
             active={active}
-            writing={() => ({ cover_letter_markdown: letter, answers })}
+            writing={() => ({ subject, cover_letter_markdown: letter, answers })}
             onApply={applyVersion}
             onChanged={onChanged}
           />
 
-          {/* The letter */}
+          {/* The letter, or the email */}
           <Panel className="overflow-hidden">
+            {email && (
+              <div className="flex items-center gap-2 border-b py-1 pr-1.5 pl-4">
+                <label htmlFor="email-subject" className="text-muted-foreground text-xs">
+                  Subject
+                </label>
+                <Input
+                  id="email-subject"
+                  value={subject}
+                  onChange={(e) => {
+                    setSubject(e.target.value);
+                    setDirty(true);
+                  }}
+                  maxLength={300}
+                  placeholder="The writer writes the subject line"
+                  className="h-8 flex-1 border-0 bg-transparent px-1 text-sm font-medium shadow-none focus-visible:ring-0 dark:bg-transparent"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="Copy subject"
+                  disabled={!subject.trim()}
+                  onClick={() => copy(subject, "Subject")}
+                >
+                  <Copy />
+                </Button>
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
               <Tabs value={activeEditorTab} onValueChange={(v) => setActiveEditorTab(v as typeof activeEditorTab)}>
                 <TabsList>
@@ -278,7 +336,7 @@ function ProposalEditor() {
                   <Eye />
                   Preview
                 </Button>
-                <Button variant="ghost" size="xs" onClick={copyText} disabled={!letter.trim()}>
+                <Button variant="ghost" size="xs" onClick={() => copy(letter, email ? "Email" : "Letter", email)} disabled={!letter.trim()}>
                   <Copy />
                   Copy
                 </Button>
@@ -289,18 +347,19 @@ function ProposalEditor() {
               <Textarea
                 ref={letterRef}
                 styleBar="inline"
-                aria-label="Cover letter"
+                aria-label={email ? "Email body" : "Cover letter"}
                 value={letter}
                 onChange={(e) => {
                   setLetter(e.target.value);
                   setDirty(true);
                 }}
-                placeholder="The proposal writer drafts the letter here, or write it yourself."
+                placeholder={`The ${noun} writer drafts the ${email ? "email" : "letter"} here, or write it yourself.`}
                 className="min-h-[24rem] resize-none rounded-none border-0 bg-transparent px-4 py-3 text-sm leading-relaxed shadow-none focus-visible:border-0 focus-visible:ring-0"
               />
             )}
             {activeEditorTab === "review" && (
               <div className="min-h-[24rem] space-y-3 px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap">
+                {email && subject.trim() && <p className="font-semibold">{subject}</p>}
                 {letter.trim() ? <p>{letter}</p> : <p className="text-muted-foreground">Nothing written yet.</p>}
                 {answers.some((a) => a.answer.trim()) && (
                   <div className="space-y-2 border-t pt-3">
@@ -319,8 +378,8 @@ function ProposalEditor() {
             {activeEditorTab === "compare" && (
               <div className="grid min-h-[24rem] gap-2 p-3 md:grid-cols-2">
                 {[
-                  ["Saved", data.cover_letter_markdown],
-                  ["Your edits", letter],
+                  ["Saved", email ? `${data.subject}\n\n${data.cover_letter_markdown}` : data.cover_letter_markdown],
+                  ["Your edits", email ? `${subject}\n\n${letter}` : letter],
                 ].map(([label, text]) => (
                   <div key={label} className="bg-muted/50 min-w-0 rounded-md p-3">
                     <p className="text-muted-foreground mb-1 text-[11px] font-semibold tracking-wide uppercase">{label}</p>
@@ -342,7 +401,19 @@ function ProposalEditor() {
                       <label htmlFor={`answer-${i}`} className="text-[13px] font-medium">
                         {i + 1}. {a.question}
                       </label>
-                      {!a.answer.trim() && <Badge variant="warning">Unanswered</Badge>}
+                      <div className="flex shrink-0 items-center gap-1">
+                        {!a.answer.trim() && <Badge variant="warning">Unanswered</Badge>}
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Regenerate answer"
+                          title="Regenerate this answer"
+                          disabled={regenningAnswer !== null}
+                          onClick={() => void regenAnswer(i)}
+                        >
+                          {regenningAnswer === i ? <Spinner /> : <RotateCcw />}
+                        </Button>
+                      </div>
                     </div>
                     <Textarea
                       id={`answer-${i}`}
@@ -414,74 +485,79 @@ function ProposalEditor() {
 
             {/* Bid */}
             <section className="space-y-2 border-t px-3 py-2.5">
-              <h2 className="text-[13px] font-semibold">Your bid</h2>
-              <div role="radiogroup" aria-label="Bid type" className="bg-muted flex gap-0.5 rounded-md p-0.5">
-                {(
-                  [
-                    ["hourly", "Hourly"],
-                    ["fixed", "Fixed"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={bidType === value}
-                    onClick={() => {
-                      setBidType(value);
-                      setDirty(true);
-                    }}
-                    className={cn(
-                      "focus-visible:ring-ring/40 h-7 flex-1 rounded-[5px] text-[13px] font-medium transition-colors outline-none focus-visible:ring-2",
-                      bidType === value ? "bg-card shadow-sm" : "text-foreground/65 hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label htmlFor="bid-amount" className="text-xs font-medium">
-                    Amount ({data.bid_currency ?? "USD"}
-                    {bidType === "hourly" ? "/hr" : ""})
-                  </label>
-                  <div className="relative">
-                    <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[13px]">$</span>
-                    <Input
-                      id="bid-amount"
-                      type="number"
-                      min={0}
-                      step="any"
-                      inputMode="decimal"
-                      value={bidAmount}
-                      onChange={(e) => {
-                        setBidAmount(e.target.value);
-                        setDirty(true);
-                      }}
-                      className="pl-6"
-                    />
+              {/* An email goes outside Upwork's form: no bid, no connects. */}
+              {!email && (
+                <>
+                  <h2 className="text-[13px] font-semibold">Your bid</h2>
+                  <div role="radiogroup" aria-label="Bid type" className="bg-muted flex gap-0.5 rounded-md p-0.5">
+                    {(
+                      [
+                        ["hourly", "Hourly"],
+                        ["fixed", "Fixed"],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={bidType === value}
+                        onClick={() => {
+                          setBidType(value);
+                          setDirty(true);
+                        }}
+                        className={cn(
+                          "focus-visible:ring-ring/40 h-7 flex-1 rounded-[5px] text-[13px] font-medium transition-colors outline-none focus-visible:ring-2",
+                          bidType === value ? "bg-card shadow-sm" : "text-foreground/65 hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                </div>
-                <div className="space-y-1">
-                  <label htmlFor="bid-connects" className="text-xs font-medium">
-                    Connects
-                  </label>
-                  <Input
-                    id="bid-connects"
-                    type="number"
-                    min={0}
-                    max={200}
-                    inputMode="numeric"
-                    value={connects}
-                    onChange={(e) => {
-                      setConnects(e.target.value);
-                      setDirty(true);
-                    }}
-                  />
-                </div>
-              </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label htmlFor="bid-amount" className="text-xs font-medium">
+                        Amount ({data.bid_currency ?? "USD"}
+                        {bidType === "hourly" ? "/hr" : ""})
+                      </label>
+                      <div className="relative">
+                        <span className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-[13px]">$</span>
+                        <Input
+                          id="bid-amount"
+                          type="number"
+                          min={0}
+                          step="any"
+                          inputMode="decimal"
+                          value={bidAmount}
+                          onChange={(e) => {
+                            setBidAmount(e.target.value);
+                            setDirty(true);
+                          }}
+                          className="pl-6"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="bid-connects" className="text-xs font-medium">
+                        Connects
+                      </label>
+                      <Input
+                        id="bid-connects"
+                        type="number"
+                        min={0}
+                        max={200}
+                        inputMode="numeric"
+                        value={connects}
+                        onChange={(e) => {
+                          setConnects(e.target.value);
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="space-y-1">
                 <label htmlFor="bid-status" className="text-xs font-medium">
@@ -541,7 +617,7 @@ function ProposalEditor() {
 
             <section className="flex items-baseline justify-between gap-2 border-t px-3 py-2 text-xs">
               <span className="text-muted-foreground">Written by</span>
-              <span className="truncate font-medium">{describeEngine(data.engine_version)}</span>
+              <span className="truncate font-medium">{describeEngine(data.engine_version, data.kind)}</span>
             </section>
           </Panel>
         </aside>

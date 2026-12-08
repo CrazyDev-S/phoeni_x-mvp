@@ -181,28 +181,24 @@ class DocxRenderer:
             return
         self._heading("experience")
         for exp in r.experience:
-            single = exp.layout == "single"
             head = exp.company
             if loc := exp.location_label:
                 head += f" — {loc}"
             if exp.work_mode:
                 head += f" ({exp.work_mode})"
 
-            # Single-title roles put the title and company together, exactly
-            # like the reference document; promotion roles carry the company
-            # tenure on the company line and dates on each title beneath.
-            if single:
-                t = exp.titles[0]
-                self._titled_entry(t.title, head, str(t.dates))
-            else:
-                self._role_line(head, str(exp.total_tenure))
-
+            # Every company reads the same: the company and its tenure first,
+            # then each title held there. A lone title would only repeat the
+            # tenure, so titles carry their own dates only after a promotion.
+            self._role_line(head, str(exp.total_tenure))
             if exp.context:
                 self._p(exp.context, "ResumeContext")
 
+            promoted = len(exp.titles) > 1
             for t in exp.titles:
-                if not single:
-                    self._role_line(t.title, str(t.dates), indent=True)
+                self._role_line(
+                    t.title, str(t.dates) if promoted else "", style="ResumeJobTitle"
+                )
                 if t.promotion_note:
                     self._p(t.promotion_note, "ResumePromotion")
                 self._bullets(t.bullets)
@@ -414,24 +410,25 @@ class DocxRenderer:
         finally:
             self._out, self._fresh_cell = self.doc, False
 
-    def _role_line(self, left: str, right: str, *, rest: str | None = None, indent: bool = False):
-        """Bold left text with the date right-aligned on the SAME line.
+    def _role_line(
+        self, left: str, right: str, *, rest: str | None = None, style: str = "ResumeRole"
+    ):
+        """Left text in the style's weight, the date right-aligned on the SAME line.
 
         A single tab against the style's right-aligned stop - never space or
         tab padding, which collapses on conversion and parses as one run-on
         string.
         """
-        p = self._new("ResumeRole")
-        p.add_run(left).bold = True
+        p = self._new(style)
+        p.add_run(left)
         if rest:
-            p.add_run(rest).italic = self.spec.rest_italic
+            run = p.add_run(rest)
+            run.bold, run.italic = False, self.spec.rest_italic
         if right:
             p.add_run("\t")
             run = p.add_run(right)
-            run.italic = self.spec.date_italic
+            run.bold, run.italic = False, self.spec.date_italic
             run.font.color.rgb = hex_color(self.spec.date_color)
-        if indent:
-            p.paragraph_format.left_indent = Pt(0)
         return p
 
     def _bullets(self, bullets: list[str]) -> None:
