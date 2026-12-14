@@ -136,6 +136,34 @@ async def open_page(job_id: uuid.UUID, *, allow_private: bool = False, proxy_url
     return live
 
 
+# The last few pictures taken, by address.
+_pictures: dict[str, bytes] = {}
+KEPT_PICTURES = 30
+_camera = asyncio.Semaphore(2)
+
+
+async def picture(url: str) -> bytes:
+    """The whole page at an address, as a JPEG."""
+    async with _camera:
+        if url in _pictures:
+            return _pictures[url]
+        context = await (await _chromium()).new_context(viewport=VIEWPORT, locale="en-US", accept_downloads=False)
+        try:
+            await context.route("**/*", _guard())
+            page = await context.new_page()
+            await page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+            with contextlib.suppress(PlaywrightError):
+                await page.wait_for_load_state("networkidle", timeout=4_000)
+            image = await page.screenshot(type="jpeg", quality=80, full_page=True)
+        finally:
+            with contextlib.suppress(PlaywrightError):
+                await context.close()
+        while len(_pictures) >= KEPT_PICTURES:
+            del _pictures[next(iter(_pictures))]
+        _pictures[url] = image
+        return image
+
+
 async def _dismiss(page: Page) -> None:
     with contextlib.suppress(PlaywrightError):
         await page.close()

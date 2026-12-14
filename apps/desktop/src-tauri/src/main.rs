@@ -1,14 +1,19 @@
 //! PhoeniX as a desktop app: the portal's pages (`apps/web`, exported as plain
 //! files) in a window of their own. What a browser would have done for them is
-//! here: opening links, saving downloads, and reaching the browser extension.
+//! here: opening links, saving downloads, showing other sites' pages, and
+//! reaching the browser extension.
 
 // No console window beside the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
 mod downloads;
+mod pages;
 
-use tauri::{webview::NewWindowResponse, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    webview::{NewWindowResponse, PageLoadEvent},
+    Manager, Url, WebviewUrl, WebviewWindowBuilder,
+};
 use tauri_plugin_opener::OpenerExt;
 
 const WINDOW: &str = "main";
@@ -17,7 +22,8 @@ fn main() {
     tauri::Builder::default()
         // First, so a second launch ends here and brings the open window forward.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(window) = app.get_webview_window(WINDOW) {
+            // Not get_webview_window, which finds none while the window also shows a page.
+            if let Some(window) = app.get_window(WINDOW) {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
@@ -34,6 +40,11 @@ fn main() {
             bridge::extension_send,
             downloads::save_download,
             downloads::reveal_file,
+            pages::page_open,
+            pages::page_place,
+            pages::page_back,
+            pages::page_reload,
+            pages::page_close,
         ])
         .setup(|app| {
             let links = app.handle().clone();
@@ -48,6 +59,11 @@ fn main() {
                         let _ = links.opener().open_url(url, None::<&str>);
                     }
                     NewWindowResponse::Deny
+                })
+                .on_page_load(|window, load| {
+                    if matches!(load.event(), PageLoadEvent::Started) {
+                        pages::close_all(window.app_handle());
+                    }
                 })
                 .build()?;
             tauri::async_runtime::spawn(bridge::listen(app.handle().clone()));

@@ -1,4 +1,4 @@
-import { request } from "@/lib/api";
+import { request, requestBlob } from "@/lib/api";
 
 export type ApplyStatus = "queued" | "running" | "waiting" | "applied" | "skipped" | "failed";
 
@@ -82,6 +82,8 @@ export const autoApply = {
   pickResume: (id: string, baseResumeId: string) =>
     send(`/jobs/${id}/resume`, "POST", { base_resume_id: baseResumeId }),
   getHints: (id: string) => request<{ hints: Record<string, string> }>(`${BASE}/jobs/${id}/hints`),
+  /** The posting as its site shows it, photographed by the server. */
+  picture: (id: string) => requestBlob(`${BASE}/jobs/${id}/screenshot`),
   act: (id: string, what: "retry" | "skip" | "sent") => send(`/jobs/${id}/${what}`, "POST"),
   retryAllFailed: () => send("/jobs/retry-failed", "POST"),
   submitCode: (id: string, code: string) => send(`/jobs/${id}/code`, "POST", { code }),

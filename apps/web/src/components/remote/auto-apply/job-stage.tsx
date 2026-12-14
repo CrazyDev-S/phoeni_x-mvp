@@ -3,11 +3,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, CheckCircle2, ExternalLink, FileText, Mail, RotateCcw, SkipForward } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { Panel } from "@/components/panel";
 import { LiveBrowser } from "@/components/remote/auto-apply/live-browser";
+import { PostingView } from "@/components/remote/auto-apply/posting-view";
 import { Questions } from "@/components/remote/auto-apply/questions";
 import { ResumePicker } from "@/components/remote/auto-apply/resume-picker";
 import { StepStrip } from "@/components/remote/auto-apply/step-strip";
@@ -18,6 +19,12 @@ import { formatDateTime } from "@/lib/format";
 import { AUTO_APPLY_KEY, autoApply, type ApplyJob, type AutoApply } from "@/lib/auto-apply";
 import { request } from "@/lib/api";
 import { tailoredPath } from "@/lib/routes";
+import { cn } from "@/lib/utils";
+
+/** A posting fills the window below the job's own lines, as a tab would. */
+const TALL = "h-[max(400px,calc(100svh-13.5rem))]";
+/** Less the line saying what is wrong. */
+const TALL_UNDER_NOTICE = "h-[max(400px,calc(100svh-16.75rem))]";
 
 /**
  * One job: its browser while it runs, its questions when it is stuck, its result after.
@@ -118,10 +125,8 @@ export function JobStage({
         />
       ) : job.questions.length > 0 ? (
         /* Split: job posting on left, questions form on right */
-        <div className="flex gap-3" style={{ height: "clamp(400px, calc(100vh - 10rem), 900px)" }}>
-          <div className="hidden min-h-0 flex-1 lg:block">
-            <JobWebView jobId={job.id} url={job.url} className="h-full" />
-          </div>
+        <div className={cn("flex gap-3", job.problem ? TALL_UNDER_NOTICE : TALL)}>
+          <PostingView jobId={job.id} url={job.url} className="hidden min-w-0 flex-1 lg:flex" />
           <Panel className="w-80 shrink-0 overflow-y-auto">
             <Questions
               key={job.id}
@@ -167,14 +172,14 @@ export function JobStage({
           )}
         </Panel>
       ) : job.status === "queued" ? (
-        <JobWebView jobId={job.id} url={job.url}>
+        <PostingView jobId={job.id} url={job.url} className={TALL}>
           {next}
-        </JobWebView>
+        </PostingView>
       ) : (
-        <JobWebView jobId={job.id} url={job.url}>
+        <PostingView jobId={job.id} url={job.url} className={TALL}>
           <Spinner className="size-4" />
           {job.step || "Getting ready…"}
-        </JobWebView>
+        </PostingView>
       )}
     </div>
   );
@@ -213,88 +218,5 @@ function CodeEntry({ pending, onSubmit }: { pending: boolean; onSubmit: (code: s
         </Button>
       </div>
     </Panel>
-  );
-}
-
-/**
- * Shows the job posting as a real-browser screenshot from the backend Playwright.
- * No iframe / no X-Frame-Options — the backend navigates and returns a JPEG.
- */
-function JobWebView({
-  jobId,
-  url,
-  children,
-  className,
-}: {
-  jobId: string;
-  url: string;
-  children?: ReactNode;
-  className?: string;
-}) {
-  const src = `/api/v1/remote/auto-apply/jobs/${jobId}/screenshot`;
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  // Reset when job changes
-  useEffect(() => { setLoaded(false); setFailed(false); }, [jobId]);
-
-  return (
-    <div
-      className={`flex flex-col overflow-hidden rounded-md border ${className ?? ""}`}
-      style={className ? undefined : { height: "clamp(400px, calc(100vh - 10rem), 900px)" }}
-    >
-      {/* Browser address bar */}
-      <div className="bg-muted/40 flex h-9 shrink-0 items-center gap-2 border-b px-3 text-xs">
-        <div className="bg-background text-muted-foreground flex min-w-0 flex-1 items-center gap-1.5 rounded border px-2 py-1 font-mono">
-          <ExternalLink className="size-3 shrink-0 opacity-50" />
-          <span className="truncate">{url}</span>
-        </div>
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="text-muted-foreground hover:text-foreground flex shrink-0 items-center gap-1 transition-colors"
-        >
-          Open ↗
-        </a>
-      </div>
-
-      {/* Status strip — spinner + step while AI is working */}
-      {children != null && (
-        <div className="bg-card flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs font-medium">
-          {children}
-        </div>
-      )}
-
-      {/* Screenshot — real browser render from backend Playwright */}
-      <div className="relative min-h-0 flex-1 overflow-y-auto bg-white">
-        {!loaded && !failed && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
-            <Spinner className="size-5" />
-            <p className="text-xs">Opening in browser…</p>
-          </div>
-        )}
-        {failed && (
-          <div className="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-muted-foreground">
-            <p className="text-sm">Could not load preview.</p>
-            <Button asChild size="sm" variant="outline">
-              <a href={url} target="_blank" rel="noreferrer">
-                <ExternalLink className="size-3.5" /> Open posting
-              </a>
-            </Button>
-          </div>
-        )}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          key={jobId}
-          src={src}
-          alt="Job posting"
-          className="w-full"
-          style={{ display: loaded ? "block" : "none" }}
-          onLoad={() => setLoaded(true)}
-          onError={() => setFailed(true)}
-        />
-      </div>
-    </div>
   );
 }

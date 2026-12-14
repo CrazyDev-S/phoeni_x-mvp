@@ -8,6 +8,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response as FastAPIResponse
+from playwright.async_api import Error as PlaywrightError
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -20,7 +21,7 @@ from app.models.profile import AutofillProfile
 from app.models.resume import BaseResume, TailoredResume
 from app.remote.resume.parser import parse as parse_resume
 from app.remote.autoapply import boards, queue, runner, services
-from app.remote.autoapply.browser import LIVE, _chromium
+from app.remote.autoapply.browser import LIVE, picture
 from app.remote.autoapply.sources import SourceError, posting_at, resolve
 from app.schemas.auto_apply import (
     ApplyAnswersIn,
@@ -347,32 +348,15 @@ def _requeue(job: ApplyJob) -> None:
     queue.again(job)
 
 
-_screenshot_cache: dict[uuid.UUID, bytes] = {}
-
-
 @router.get("/jobs/{job_id}/screenshot")
 async def job_screenshot(job_id: uuid.UUID, user: CurrentUser, session: Session) -> FastAPIResponse:
-    """Real-browser screenshot of the job posting — served from Playwright so X-Frame-Options never applies."""
+    """A picture of the posting, for the website: most sites refuse to be framed there."""
     job = await _job(session, user, job_id)
-    if job_id not in _screenshot_cache:
-        try:
-            browser = await _chromium()
-            ctx = await browser.new_context(viewport={"width": 1280, "height": 900}, locale="en-US")
-            try:
-                page = await ctx.new_page()
-                ctx.set_default_timeout(15_000)
-                await page.goto(job.url, wait_until="domcontentloaded", timeout=15_000)
-                await asyncio.sleep(1.5)
-                _screenshot_cache[job_id] = await page.screenshot(type="jpeg", quality=80, full_page=True)
-            finally:
-                await ctx.close()
-        except Exception as exc:
-            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, f"Screenshot failed: {exc}") from exc
-    return FastAPIResponse(
-        content=_screenshot_cache[job_id],
-        media_type="image/jpeg",
-        headers={"Cache-Control": "max-age=300"},
-    )
+    try:
+        image = await picture(job.url)
+    except PlaywrightError as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The site did not open for the preview") from exc
+    return FastAPIResponse(content=image, media_type="image/jpeg")
 
 
 @router.post("/jobs/{job_id}/skip", status_code=status.HTTP_204_NO_CONTENT)

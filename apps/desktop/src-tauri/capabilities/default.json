@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "The app's own commands need no entry; its pages also listen for the extension's replies.",
-  "windows": ["main"],
+  "webviews": ["main"],
   "permissions": ["core:event:default"]
 }

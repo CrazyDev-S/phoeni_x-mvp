@@ -47,6 +47,7 @@ After the logo changes: `npm run icons -w @phoenix/desktop`.
 | Server address | Built in (`NEXT_PUBLIC_API_URL`) | Starts from that; changed in Settings, or on the screen shown when nothing answers at launch |
 | Downloads | The browser's | Saved to Downloads, with "Show file" |
 | Links out | New tab | The default browser |
+| A job posting in Auto apply | A picture taken by the server, as most sites refuse to be framed | The site's own page, live, from this computer |
 | The extension | Window messages, `portal-bridge.content.ts` | The extension connects to `ws://127.0.0.1:47615`, `lib/desktop-link.ts` and `src-tauri/src/bridge.rs` |
 
 `lib/desktop.ts` (`isDesktop`) is the only place that tells them apart.
@@ -55,6 +56,20 @@ The app listens on this computer only, and accepts only browser extensions: a
 web page cannot fake the `chrome-extension://` origin its browser sends. The
 extension tries to connect every 30 seconds, so allow it that long after opening
 the app. With several browsers connected, requests go to the latest.
+
+## Other sites' pages
+
+`WebPage` (`components/desktop/web-page.tsx`, `src-tauri/src/pages.rs`) shows any
+site inside the window. It is a second browser laid over a part of the portal's
+page, not a frame, so a site cannot refuse it. Three things follow:
+
+- It covers whatever the portal draws there. `placeIn` in `lib/web-page.ts` looks
+  once a frame and hides it while a dialog, menu or notice is in front.
+- It is a stranger. Tauri refuses it every command, the app's own included. Never
+  add a capability with a `remote` address, and keep the one there is on
+  `"webviews": ["main"]`.
+- Two browsers in one window need Tauri's `unstable` feature. `get_webview_window`
+  then finds nothing while a page is open: use `get_window`.
 
 ## Rules for pages
 

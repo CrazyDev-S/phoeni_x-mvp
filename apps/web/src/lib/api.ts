@@ -83,11 +83,18 @@ async function tryRefresh(): Promise<string | null> {
 }
 
 /** Raw fetch with auth, one transparent refresh, and normalized errors. */
-export async function request<T = unknown>(
-  path: string,
-  init: RequestInit = {},
-  retry = true,
-): Promise<T> {
+export async function request<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await send(path, init);
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+/** The same, for a picture or a file: an <img> or a link cannot sign in. */
+export async function requestBlob(path: string): Promise<Blob> {
+  return (await send(path)).blob();
+}
+
+async function send(path: string, init: RequestInit = {}, retry = true): Promise<Response> {
   const headers = new Headers(init.headers);
   // A FormData body sets its own multipart boundary; forcing JSON would break it.
   if (!headers.has("Content-Type") && init.body && !(init.body instanceof FormData)) {
@@ -100,7 +107,7 @@ export async function request<T = unknown>(
 
   if (res.status === 401 && retry) {
     const fresh = await tryRefresh();
-    if (fresh) return request<T>(path, init, false);
+    if (fresh) return send(path, init, false);
     tokens.clear();
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
       window.location.href = "/login";
@@ -116,9 +123,7 @@ export async function request<T = unknown>(
     }
     throw toApiError(res.status, body);
   }
-
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+  return res;
 }
 
 /** Download a generated document without ever persisting it server-side. */

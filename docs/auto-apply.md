@@ -23,6 +23,10 @@ on the job sites a user switches on, in a browser on the server they can watch.
    that refuses), the model is shown screenshots.
 6. **Submit** (`apply.py`): recorded as an application once the site confirms.
 
+Until its form is open, a job shows its posting (`posting-view.tsx`): the site's own
+page in the desktop app, a picture of it on the website. From then on the panel
+shows the server's browser as it works, in both.
+
 `runner.py` is the loop, one job at a time per user, inside the API process
 because the portal watches its browser over a WebSocket.
 
