@@ -4,77 +4,41 @@
 one frontend: `apps/web` is served by Next as the website, and exported as plain
 files for the app. The backend is the same server for both.
 
-## Building
+## See the frontend as an app
 
-Install Rust (<https://rustup.rs>) and, on Linux, the libraries in
-`.github/workflows/desktop.yml`. Then, from the repository root:
-
-```bash
-npm run dev:desktop      # needs port 3000; stop `npm run dev:web` first
-npm run build:desktop    # installers land in apps/desktop/src-tauri/target/release/bundle
-npm run icons -w @phoenix/desktop   # after the logo changes
-```
-
-A build needs the signing key below. To try one without it:
-`npm run build -w @phoenix/desktop -- --no-sign`.
-
-Windows and macOS warn when an installer is first opened, as it carries no
-certificate of theirs. Updates are not affected.
-
-## Releasing a version
-
-The pages are inside the app, so a frontend change reaches installed copies as a
-new version. Commit, then push a tag with a higher number:
+On your own computer, from the repository root:
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+npm run dev:desktop
 ```
 
-The **Desktop app** workflow builds Windows, macOS and Linux and sends each to
-the server. Installed apps look there when they open and every hour after,
-download the new version quietly, and offer **Restart to update**. They never
-restart by themselves. Settings → Appearance shows the version and has the same
-button. Started by hand from the Actions tab, the workflow only builds. (GitHub
-shows that button once the workflow is on the default branch; tags work from any.)
+The app opens with the pages in `apps/web`, and shows each edit as you save it.
+It starts the pages itself, on port 3000, so stop `npm run dev:web` first. The
+first run compiles the window, which takes a few minutes; later ones take
+seconds. If it cannot find the server, it asks for the address once and
+remembers it.
 
-To release from one computer instead, raise the version in
-`apps/desktop/package.json`, then `npm run build:desktop` and
-`npm run publish:desktop`. That covers only the system it runs on.
+Once per computer:
 
-Deploy the backend first when a release needs a backend change, and keep the old
-requests working until people have updated.
+1. Install Rust: <https://rustup.rs>. On Windows, accept the Visual Studio C++
+   tools it offers. On a Mac, run `xcode-select --install`. On Linux, install
+   [Tauri's libraries](https://v2.tauri.app/start/prerequisites/#linux).
+2. Run `npm install` in the repository.
 
-### Once per repository
+`failed to run 'cargo metadata'` means Rust is missing, or the terminal was open
+before it was installed. The app needs a screen, so it does not run on the server.
 
-In GitHub, Settings → Secrets and variables → Actions:
+## An installer, to give the app to someone
 
-| | |
-| --- | --- |
-| Variable `PHOENIX_SERVER` | The server's address, such as `http://host:8000`. GitHub has to be able to reach it |
-| Secret `TAURI_SIGNING_PRIVATE_KEY` | The contents of the private key file |
+```bash
+npm run build:desktop    # lands in apps/desktop/src-tauri/target/release/bundle
+```
 
-On your own computer, set `TAURI_SIGNING_PRIVATE_KEY` to the file's path, and
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` to nothing.
+It is for the system it is built on. The pages are inside it, so a later
+frontend change needs a new installer. Windows and macOS warn when it is first
+opened, as it carries no certificate of theirs.
 
-### The signing key
-
-Installed apps accept only what this key signed, and so does the server: that is
-why publishing asks for no login. Keep a copy in a password manager, and not on
-the server, which is the one thing the signature protects against. **If it is
-lost, installed apps can no longer be updated** and everyone has to install
-again by hand. Its public half is `plugins.updater.pubkey` in `tauri.conf.json`.
-
-The server may be plain `http`, so that is allowed there
-(`dangerousInsecureTransportProtocol`). The signature covers the file and its
-version, so nobody on the way can change either. Remove that line once the
-server has `https`.
-
-| | |
-| --- | --- |
-| `src-tauri/src/updates.rs` | Fetches, checks and installs |
-| `apps/web/src/components/desktop/updates.tsx` | The notice and the Settings row |
-| `backend/app/api/v1/desktop.py` | What the app asks, and where a build is sent |
-| `backend/var/desktop/` | The newest build of each kind; not in git |
+After the logo changes: `npm run icons -w @phoenix/desktop`.
 
 ## What differs from a browser tab
 

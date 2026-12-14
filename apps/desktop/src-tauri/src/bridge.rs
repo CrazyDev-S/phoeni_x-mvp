@@ -48,7 +48,7 @@ pub async fn listen(app: AppHandle) {
     let listener = loop {
         match TcpListener::bind(ADDRESS).await {
             Ok(listener) => break listener,
-            // After an update, the version this one replaced may still be closing.
+            // Started again at once, the window before this one may still be closing.
             Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
         }
     };

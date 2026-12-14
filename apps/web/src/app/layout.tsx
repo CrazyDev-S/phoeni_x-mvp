@@ -4,7 +4,6 @@ import { Arimo, Caladea, Carlito, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/app-shell";
 import { ServerGate } from "@/components/desktop/server-gate";
-import { UpdateNotice } from "@/components/desktop/updates";
 import { PALETTE_SCRIPT } from "@/lib/palettes";
 import { PORTAL_SCRIPT } from "@/lib/portals";
 import { cn } from "@/lib/utils";
@@ -60,7 +59,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Providers>
           <ServerGate>
             <AppShell>{children}</AppShell>
-            <UpdateNotice />
           </ServerGate>
         </Providers>
       </body>

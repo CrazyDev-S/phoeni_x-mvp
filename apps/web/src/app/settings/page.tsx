@@ -25,7 +25,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { ServerForm } from "@/components/desktop/server-form";
-import { AppVersion } from "@/components/desktop/updates";
 import { AutofillProfile } from "@/components/remote/autofill-profile-card";
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
@@ -329,8 +328,6 @@ function SettingsSections() {
             {desktop && (
               <>
                 <ServerForm />
-                <Rule />
-                <AppVersion />
                 <Rule />
               </>
             )}

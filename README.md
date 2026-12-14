@@ -120,9 +120,8 @@ npm run build:ext              # then load apps/extension/.output/chrome-mv3
 
 ```bash
 # 5. Desktop app (needs Rust, see docs/desktop.md)
-npm run dev:desktop            # the portal in its own window, reloading as you edit
-npm run build:desktop          # an installer for the system you are on
-git tag v0.3.0 && git push origin v0.3.0   # build that version and update installed apps
+npm run dev:desktop            # opens the app, and shows your edits as you save
+npm run build:desktop          # only to hand the app to someone: an installer
 ```
 
 API docs at <http://localhost:8000/docs>; the OpenAPI document both frontends

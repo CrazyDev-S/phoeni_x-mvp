@@ -1,14 +1,12 @@
 //! PhoeniX as a desktop app: the portal's pages (`apps/web`, exported as plain
 //! files) in a window of their own. What a browser would have done for them is
-//! here: opening links, saving downloads, reaching the browser extension, and
-//! moving to a newer version.
+//! here: opening links, saving downloads, and reaching the browser extension.
 
 // No console window beside the app on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
 mod downloads;
-mod updates;
 
 use tauri::{webview::NewWindowResponse, Manager, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
@@ -25,7 +23,6 @@ fn main() {
             }
         }))
         .plugin(tauri_plugin_window_state::Builder::new().build())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         // Links are opened by `on_new_window` below, which also covers window.open.
         .plugin(
             tauri_plugin_opener::Builder::new()
@@ -33,13 +30,10 @@ fn main() {
                 .build(),
         )
         .manage(bridge::Extensions::default())
-        .manage(updates::Ready::default())
         .invoke_handler(tauri::generate_handler![
             bridge::extension_send,
             downloads::save_download,
             downloads::reveal_file,
-            updates::fetch_update,
-            updates::install_update,
         ])
         .setup(|app| {
             let links = app.handle().clone();

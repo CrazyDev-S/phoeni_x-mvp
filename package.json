@@ -13,7 +13,6 @@
     "build:web": "npm run build -w @phoenix/web",
     "build:ext": "npm run build -w @phoenix/extension",
     "build:desktop": "npm run build -w @phoenix/desktop",
-    "publish:desktop": "node scripts/publish-desktop.mjs",
     "types": "npm run generate -w @phoenix/api-types",
     "lint": "npm run lint --workspaces --if-present",
     "zip:ext": "npm run zip -w @phoenix/extension",

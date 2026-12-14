@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The app's own commands need no entry. Its pages also listen for the extension's replies, and show the app's version.",
+  "description": "The app's own commands need no entry; its pages also listen for the extension's replies.",
   "windows": ["main"],
-  "permissions": ["core:event:default", "core:app:allow-version"]
+  "permissions": ["core:event:default"]
 }
