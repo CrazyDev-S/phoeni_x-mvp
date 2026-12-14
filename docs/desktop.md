@@ -25,6 +25,10 @@ Once per computer:
    [Tauri's libraries](https://v2.tauri.app/start/prerequisites/#linux).
 2. Run `npm install` in the repository.
 
+The app's pages are built with Webpack, the website's with Turbopack. Turbopack
+quits on Windows (`EBUSY`, `os error 32`) when another program, such as an
+antivirus, has a file open that it has just written.
+
 `failed to run 'cargo metadata'` means Rust is missing, or the terminal was open
 before it was installed. The app needs a screen, so it does not run on the server.
 

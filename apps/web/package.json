@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "NODE_OPTIONS='--require ./scripts/origin-form.cjs' next dev --port 3000",
-    "dev:desktop": "next dev --port 3000",
+    "dev:desktop": "next dev --webpack --port 3000",
     "build": "next build",
     "start": "NODE_OPTIONS='--require ./scripts/origin-form.cjs' next start --port 3000",
     "lint": "next lint",
