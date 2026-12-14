@@ -1,9 +1,15 @@
 /**
- * Asking the PhoeniX extension for something from the portal. The extension
- * runs a small relay on the portal's own origin, so the page needs no
+ * Asking the PhoeniX extension for something from the portal. In a browser the
+ * extension runs a small relay on the portal's own origin, so the page needs no
  * extension id: the two exchange window messages, and a page without the
- * extension simply hears nothing back.
+ * extension simply hears nothing back. The desktop app is not in a browser, so
+ * there the extension connects to the app (`apps/desktop/src-tauri/src/bridge.rs`)
+ * and the same messages go over that connection.
  */
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+import { isDesktop } from "./desktop";
 
 export interface UpworkCheckAll {
   /** Upwork tabs showing a search or feed, each refreshed. */
@@ -25,7 +31,10 @@ export interface ProfileView {
 
 export type ProfileRead =
   | { ok: true; views: ProfileView[] }
-  | { ok: false; reason: "not-a-profile" | "signed-out" | "blocked" | "unreadable" };
+  | {
+      ok: false;
+      reason: "not-a-profile" | "signed-out" | "blocked" | "unreadable";
+    };
 
 // The relay answers "started" at once; silence this long means no extension.
 const ANSWER_MS = 800;
@@ -33,6 +42,8 @@ const ANSWER_MS = 800;
 const CHECK_MS = 45_000;
 // The extension gives up reading more profile pages after 75 s.
 const PROFILE_MS = 100_000;
+// Sending a test email, and the pause before its tab closes, fit inside this.
+const TEST_MS = 150_000;
 
 type Asked<T> =
   | { kind: "done"; result: T }
@@ -41,30 +52,71 @@ type Asked<T> =
   /** No extension in this browser, or not set up for this portal's address. */
   | { kind: "absent" };
 
-function ask<T>(type: string, payload: Record<string, unknown>, waitMs: number): Promise<Asked<T>> {
+interface Reply {
+  source?: string;
+  type?: string;
+  id?: string;
+  result?: unknown;
+}
+
+/** How requests reach the extension, and its replies come back. */
+interface Line {
+  listen(heard: (reply: Reply | null) => void): Promise<() => void>;
+  send(message: Record<string, unknown>): Promise<unknown>;
+}
+
+const inBrowser: Line = {
+  async listen(heard) {
+    const onMessage = (event: MessageEvent) => {
+      if (event.source === window) heard(event.data as Reply | null);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  },
+  async send(message) {
+    window.postMessage(message, window.location.origin);
+  },
+};
+
+const inDesktop: Line = {
+  listen: (heard) => listen<Reply>("extension-reply", (event) => heard(event.payload)),
+  send: (message) => invoke("extension_send", { message }),
+};
+
+async function ask<T>(
+  type: string,
+  payload: Record<string, unknown>,
+  waitMs: number,
+): Promise<Asked<T>> {
+  const line = isDesktop() ? inDesktop : inBrowser;
+  const id = Math.random().toString(36).slice(2);
+  let heard: (reply: Reply | null) => void = () => undefined;
+  const stop = await line.listen((reply) => heard(reply));
+
   return new Promise((resolve) => {
-    const id = Math.random().toString(36).slice(2);
     let timer: ReturnType<typeof setTimeout>;
 
     const done = (outcome: Asked<T>) => {
       clearTimeout(timer);
-      window.removeEventListener("message", onMessage);
+      stop();
       resolve(outcome);
     };
-    const onMessage = (event: MessageEvent) => {
-      const data = event.data as { source?: string; type?: string; id?: string; result?: T | null } | null;
-      if (event.source !== window || data?.source !== "phoenix-extension" || data.id !== id) return;
+    heard = (data) => {
+      if (data?.source !== "phoenix-extension" || data.id !== id) return;
       if (data.type === `${type}:started`) {
         clearTimeout(timer);
         timer = setTimeout(() => done({ kind: "failed" }), waitMs);
       } else if (data.type === `${type}:done`) {
-        done(data.result ? { kind: "done", result: data.result } : { kind: "failed" });
+        done(
+          data.result
+            ? { kind: "done", result: data.result as T }
+            : { kind: "failed" },
+        );
       }
     };
 
-    window.addEventListener("message", onMessage);
     timer = setTimeout(() => done({ kind: "absent" }), ANSWER_MS);
-    window.postMessage({ source: "phoenix-portal", type, id, ...payload }, window.location.origin);
+    void line.send({ source: "phoenix-portal", type, id, ...payload });
   });
 }
 
@@ -76,10 +128,40 @@ export type UpworkCheckOutcome =
 /** Refresh every Upwork search or feed open in this browser now, and tally what came in. */
 export async function checkUpwork(): Promise<UpworkCheckOutcome> {
   const outcome = await ask<UpworkCheckAll>("upwork:check", {}, CHECK_MS);
-  return outcome.kind === "done" ? { kind: "checked", result: outcome.result } : outcome;
+  return outcome.kind === "done"
+    ? { kind: "checked", result: outcome.result }
+    : outcome;
 }
 
 /** Have the extension open a freelancer's Upwork profile in this browser and read its pages. */
 export function readUpworkProfile(url: string): Promise<Asked<ProfileRead>> {
   return ask<ProfileRead>("upwork:profile", { url }, PROFILE_MS);
+}
+
+export type ExtensionState = "absent" | "signed-out" | "ready";
+
+/** Whether the PhoeniX extension runs in this browser and can send Outreach's emails. */
+export async function extensionState(): Promise<ExtensionState> {
+  const outcome = await ask<{ signedIn: boolean }>("outreach:hello", {}, 5_000);
+  if (outcome.kind !== "done") return "absent";
+  return outcome.result.signedIn ? "ready" : "signed-out";
+}
+
+/** Wake the extension to send the outbox now. Without one, the outbox waits for it. */
+export async function sendOutboxNow(): Promise<void> {
+  await ask("outreach:send", {}, 5_000);
+}
+
+export interface MailboxTest {
+  sent: boolean;
+  problem: string;
+}
+
+/** Have the extension send a mailbox a test email from its webmail in this browser. */
+export function testMailbox(mailbox: {
+  id: string;
+  provider: string;
+  email: string;
+}): Promise<Asked<MailboxTest>> {
+  return ask<MailboxTest>("outreach:test", { mailbox }, TEST_MS);
 }

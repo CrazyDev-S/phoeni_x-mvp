@@ -28,6 +28,7 @@ import {
   type Track,
   type TrackStage,
 } from "@/lib/freelancing";
+import { proposalPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 export interface TrackActions {
@@ -55,7 +56,7 @@ const STAGE_DOT: Record<TrackStage, string> = {
  * opens the track.
  */
 function cardAction(track: Track): { label: string; href?: string } {
-  const proposal = track.proposal ? `/freelancing/proposals/${track.proposal.id}` : undefined;
+  const proposal = track.proposal ? proposalPath(track.proposal.id) : undefined;
   switch (track.stage) {
     case "focused":
       return { label: "Move to drafting", href: `/freelancing/proposals?job=${track.job_id}` };

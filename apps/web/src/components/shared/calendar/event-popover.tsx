@@ -27,6 +27,7 @@ import {
   type Meeting,
 } from "@/lib/calendar";
 import { formatDay } from "@/lib/format";
+import { applicationPath } from "@/lib/routes";
 import { humanize, meetingStatus } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 
@@ -189,7 +190,7 @@ export function EventPopover({
                 )}
                 {meeting.application_id && (
                   <Link
-                    href={`/remote/applications/${meeting.application_id}`}
+                    href={applicationPath(meeting.application_id)}
                     className="text-brand-ink block text-xs font-medium hover:underline"
                   >
                     Open application

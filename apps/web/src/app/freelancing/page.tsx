@@ -31,6 +31,7 @@ import {
   type Proposal,
   type TrackSummary,
 } from "@/lib/freelancing";
+import { proposalPath } from "@/lib/routes";
 
 export default function FreelancingOverviewPage() {
   const [drafting, setDrafting] = useState(false);
@@ -162,7 +163,7 @@ export default function FreelancingOverviewPage() {
                   <TableRow key={p.id}>
                     <TableCell className="w-full max-w-0">
                       <Link
-                        href={`/freelancing/proposals/${p.id}`}
+                        href={proposalPath(p.id)}
                         className="flex items-center gap-1.5 font-medium hover:underline"
                       >
                         {p.kind === "email" && <Mail className="text-muted-foreground size-3.5 shrink-0" aria-label="Email" />}

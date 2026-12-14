@@ -66,6 +66,7 @@ import { useGeneration } from "@/hooks/use-generation";
 import { downloadDocx, request } from "@/lib/api";
 import type { Meeting } from "@/lib/calendar";
 import { formatDateTime, relative } from "@/lib/format";
+import { applicationPath } from "@/lib/routes";
 import { humanize, invalidateSchedule, meetingStatus } from "@/lib/schedule";
 import { cn } from "@/lib/utils";
 import {
@@ -419,7 +420,7 @@ function DetailHeader({
           className="shrink-0"
           aria-label="Open as a full page"
         >
-          <Link href={`/remote/applications/${detail.id}`}>
+          <Link href={applicationPath(detail.id)}>
             <Maximize2 />
           </Link>
         </Button>

@@ -95,6 +95,8 @@ async def test_identity_alone_reaches_the_generator_but_builds_the_career(client
     assert "Name: Mira Okafor" in payload["candidate_profile"]
     assert "University of Lisbon" in payload["candidate_profile"]
     assert "WORK HISTORY: (none supplied)" in payload["candidate_profile"]
+    assert payload["candidate_location"] == "Lisbon, Portugal"
+    assert payload["candidate_education"] == ["BSc Computer Science, University of Lisbon, 2016"]
 
 
 async def test_a_work_history_grounds_generation(client, auth):
@@ -109,6 +111,28 @@ async def test_a_work_history_grounds_generation(client, auth):
     payload = await _generation_input(client, auth, "Staff Backend Engineer")
     assert payload["mode"] == "grounded"
     assert "WORK HISTORY:\nAcme Corp, Backend Engineer, 2019-2026" in payload["candidate_profile"]
+
+
+async def test_the_same_job_after_a_profile_edit_is_a_new_resume(client, auth):
+    body = {"target_title": "Data Engineer", "job_description": JD}
+
+    async def generate() -> str:
+        url = "/api/v1/remote/resumes/generate/job"
+        return (await client.post(url, headers=auth, json=body)).json()["id"]
+
+    ids = [await generate(), await generate()]
+    await client.put(
+        "/api/v1/settings/resume-profile", headers=auth, json={"full_name": "Mira Okafor"}
+    )
+    ids.append(await generate())
+    async with SessionLocal() as session:
+        await session.execute(
+            update(Generation)
+            .where(Generation.id.in_([uuid.UUID(i) for i in ids]))
+            .values(status=GenerationStatus.CANCELLED)
+        )
+        await session.commit()
+    assert ids[0] == ids[1] != ids[2]
 
 
 async def test_clearing_the_profile_stops_sending_it(client, auth):

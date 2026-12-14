@@ -1,7 +1,8 @@
 """Application-form auto-answer.
 
-Answers come from three places, most certain first:
+Answers come from these places, most certain first:
 
+0. A question the user has already stored an answer to, word for word.
 1. Contact details - name, email, phone, links, location, current role - are
    read straight off the linked resume, with the autofill profile on top. A
    model is never asked to copy an email address into an Email field.
@@ -356,6 +357,8 @@ async def answer_form(
         if f.type == "file":
             upload = upload_answer(f, context)
             (unanswered if upload.needs_user_input else answers).append(upload)
+        elif (known := known_answer(f, context)) is not None:
+            answers.append(known)
         elif is_sensitive(f):
             # Only a stored answer can answer it; with none, the model is not asked.
             if context.autofill_fields:
@@ -493,6 +496,23 @@ def _stored_answer(f: FormFieldIn, entry: dict, context: FormContext) -> Autofil
         id=f.id, type=f.type, label=f.label, answer=value,
         matched_fuzzily=loose, reason=f'From your stored answer "{key}"', source="profile",
     )
+
+
+def known_answer(f: FormFieldIn, context: FormContext) -> AutofillAnswer | None:
+    """A question the user has stored an answer to word for word: no model needed."""
+    if f.type == "checkbox":
+        key = _stored_key(f.help if f.group else f.label, context.autofill_fields)
+        if key is None:
+            return None
+        value = _normalise(str(context.autofill_fields[key]))
+        # One box of several is ticked when it is the choice that was stored.
+        checked = value == _normalise(f.label) if f.group else value in {"yes", "true", "checked"}
+        return AutofillAnswer(id=f.id, type=f.type, label=f.label, checked=checked, source="profile")
+    key = _stored_key(f.label, context.autofill_fields)
+    if key is None:
+        return None
+    answer = _stored_answer(f, {"stored_key": key}, context)
+    return None if answer.needs_user_input else answer
 
 
 def _stored_key(named: object, stored: dict) -> str | None:

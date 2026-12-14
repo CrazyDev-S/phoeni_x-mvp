@@ -58,6 +58,9 @@ export class ApiError extends Error {
   }
 }
 
+/** How a context reaches the backend: `api` itself, or a content script's relay (`lib/api-relay`). */
+export type Call = <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
+
 export async function api<T = unknown>(path: string, init: RequestInit = {}): Promise<T> {
   const { apiBase, token } = await getSettings();
   if (!token) throw new ApiError(401, "NO_TOKEN", "Add your access token in Settings.");
@@ -161,9 +164,9 @@ export interface GenerationEvent {
 }
 
 /** Stop a run. The backend drops it mid-call and saves nothing. */
-export async function stopGeneration(id: string): Promise<void> {
+export async function stopGeneration(id: string, call: Call = api): Promise<void> {
   try {
-    await api(`/api/v1/generations/${id}/cancel`, { method: "POST" });
+    await call(`/api/v1/generations/${id}/cancel`, { method: "POST" });
   } catch (e) {
     // 409: it had just finished, and its result arrives as usual.
     if (!(e instanceof ApiError && e.status === 409)) throw e;
@@ -180,11 +183,12 @@ export async function waitForGeneration(
   id: string,
   onPhase: (label: string, percent: number) => void,
   signal?: AbortSignal,
+  call: Call = api,
 ): Promise<Record<string, unknown>> {
   let seq = -1;
   for (;;) {
     if (signal?.aborted) throw new ApiError(499, "CANCELLED", "Cancelled");
-    const events = await api<GenerationEvent[]>(
+    const events = await call<GenerationEvent[]>(
       `/api/v1/generations/${id}/events-json?after=${seq}`,
     ).catch(() => null);
 
@@ -202,7 +206,7 @@ export async function waitForGeneration(
       }
     } else {
       // Fall back to polling the row if the events endpoint is unavailable.
-      const gen = await api<{
+      const gen = await call<{
         status: string;
         phase: string | null;
         progress_percent: number;

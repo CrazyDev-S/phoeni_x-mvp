@@ -10,7 +10,6 @@ import type { UpworkTabState } from "@/lib/upwork-capture";
 import { cn } from "@/lib/utils";
 import { Section } from "../../chrome-shell";
 import { ErrorNote } from "../../components";
-import { ProposalPanel } from "./ProposalPanel";
 
 export interface Teammate {
   name: string;
@@ -79,7 +78,8 @@ function usePosting(key: string, reportedAt: string | undefined): Lookup {
 
 /**
  * A tab with one posting open: that posting alone. Whether it is in the shared
- * list, which teammate put it there, who has it open right now, and its proposal.
+ * list, which teammate put it there, and who has it open right now. Its
+ * proposal is written on the watch card on the page, beside the client.
  */
 export function PostingView({
   postingKey,
@@ -100,32 +100,27 @@ export function PostingView({
   problem: ReactNode;
 }) {
   const lookup = usePosting(postingKey, tabState?.at);
-  const job = lookup.state === "found" ? lookup.job : null;
 
   return (
-    <>
-      <Section title="This job" action={action}>
-        <Card className="py-0">
-          <CardContent className="space-y-3 p-3">
-            {lookup.state === "loading" ? (
-              <div className="space-y-2" aria-busy>
-                <Skeleton className="h-4 w-4/5" />
-                <Skeleton className="h-3 w-2/5" />
-              </div>
-            ) : lookup.state === "found" ? (
-              <Facts job={lookup.job} portalUrl={portalUrl} />
-            ) : lookup.state === "missing" ? (
-              <NotListed paused={paused} onApplyPage={isApplyPage(url)} />
-            ) : (
-              <ErrorNote>{lookup.message}</ErrorNote>
-            )}
-          </CardContent>
-        </Card>
-        {problem}
-      </Section>
-
-      {job && <ProposalPanel job={job} portalUrl={portalUrl} />}
-    </>
+    <Section title="This job" action={action}>
+      <Card className="py-0">
+        <CardContent className="space-y-3 p-3">
+          {lookup.state === "loading" ? (
+            <div className="space-y-2" aria-busy>
+              <Skeleton className="h-4 w-4/5" />
+              <Skeleton className="h-3 w-2/5" />
+            </div>
+          ) : lookup.state === "found" ? (
+            <Facts job={lookup.job} portalUrl={portalUrl} />
+          ) : lookup.state === "missing" ? (
+            <NotListed paused={paused} onApplyPage={isApplyPage(url)} />
+          ) : (
+            <ErrorNote>{lookup.message}</ErrorNote>
+          )}
+        </CardContent>
+      </Card>
+      {problem}
+    </Section>
   );
 }
 

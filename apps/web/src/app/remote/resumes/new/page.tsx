@@ -2,7 +2,7 @@
 
 import { FileText, Sparkles, Upload, X } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useGeneration } from "@/hooks/use-generation";
 import { request } from "@/lib/api";
+import { resumePath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 const MODES = [
@@ -78,10 +79,17 @@ function UploadForm() {
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  // The restyled resume opens as soon as the job saves it.
+  // The saved resume opens, or Auto apply does when that is where the user came from.
+  const open = useCallback(
+    (id: string) => {
+      const toAutoApply = new URLSearchParams(window.location.search).get("then") === "auto-apply";
+      router.push(toAutoApply ? "/remote/auto-apply" : resumePath(id));
+    },
+    [router],
+  );
   useEffect(() => {
-    if (!state.running && state.resultId) router.push(`/remote/resumes/${state.resultId}`);
-  }, [state.running, state.resultId, router]);
+    if (!state.running && state.resultId) open(state.resultId);
+  }, [state.running, state.resultId, open]);
 
   function choose(next: File | undefined) {
     if (!next) return;
@@ -121,7 +129,7 @@ function UploadForm() {
       });
       // Already in the house format: saved on the spot, nothing to follow.
       if (accepted.direct && accepted.result_id) {
-        router.push(`/remote/resumes/${accepted.result_id}`);
+        open(accepted.result_id);
         return;
       }
       attach(accepted.id);
@@ -357,7 +365,7 @@ function GenerateForm({ kind }: { kind: "story" | "job" }) {
           {(state.running || state.error || state.resultId) && (
             <GenerationProgress
               state={state}
-              onOpen={(id) => router.push(`/remote/resumes/${id}`)}
+              onOpen={(id) => router.push(resumePath(id))}
               onStop={stop}
             />
           )}

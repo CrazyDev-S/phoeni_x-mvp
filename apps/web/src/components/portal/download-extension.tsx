@@ -10,6 +10,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { API_URL, request } from "@/lib/api";
+import { useDesktop } from "@/lib/desktop";
+
+const PACKAGE = "/api/v1/remote/extension/package";
 
 /** Bytes as the rounded unit a download dialog would show. */
 export function formatBytes(bytes: number): string {
@@ -20,28 +24,23 @@ export function formatBytes(bytes: number): string {
 /**
  * The packaged browser extension.
  *
- * The portal serves whatever `npm run zip:ext` last built, so the button
+ * The server offers whatever `npm run zip:ext` last built, so the button
  * reports the real size and reads as unavailable - rather than 404-ing - when
  * nothing has been packaged yet.
  */
 export interface PackageStatus {
   available: boolean;
-  bytes?: number;
-  builtAt?: string;
+  bytes: number | null;
+  built_at: string | null;
   /** Where the server looked, when it found nothing. */
-  searched?: string;
+  searched: string | null;
 }
 
 /** The packaged extension's status; the same request wherever it is shown. */
 export function useExtensionPackage() {
   return useQuery({
     queryKey: ["extension-package"],
-    queryFn: async () => {
-      const res = await fetch("/api/extension", { cache: "no-store" });
-      if (!res.ok)
-        throw new Error(`The portal answered ${res.status} for /api/extension`);
-      return (await res.json()) as PackageStatus;
-    },
+    queryFn: () => request<PackageStatus>(PACKAGE),
     // A found package is stable; anything else is re-checked on every focus, so
     // packaging the extension needs no reload to show up.
     staleTime: (query) => (query.state.data?.available ? 5 * 60_000 : 0),
@@ -58,6 +57,7 @@ export function DownloadExtension({
   showSize?: boolean;
 }) {
   const { data, isLoading, isError, error, refetch } = useExtensionPackage();
+  const desktop = useDesktop();
 
   if (isLoading) return <Skeleton className="h-8 w-40" />;
 
@@ -115,11 +115,12 @@ export function DownloadExtension({
       asChild
       variant="secondary"
       className={className}
-      title={`Packaged ${new Date(data.builtAt!).toLocaleDateString()}`}
+      title={`Packaged ${new Date(data.built_at!).toLocaleDateString()}`}
     >
       {/* A real navigation, not fetch + object URL: the browser owns the save
-          dialog and the download survives leaving this page. */}
-      <a href="/api/extension/download" download>
+          dialog and the download survives leaving this page. The desktop app
+          hands it to the browser, which is where the extension gets installed. */}
+      <a href={`${API_URL}${PACKAGE}/download`} download target={desktop ? "_blank" : undefined} rel="noreferrer">
         <Download />
         Download extension
         {showSize && (

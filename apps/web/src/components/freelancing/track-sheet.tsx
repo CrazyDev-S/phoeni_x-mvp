@@ -42,6 +42,7 @@ import {
   type TrackDetail,
   type TrackStage,
 } from "@/lib/freelancing";
+import { proposalPath } from "@/lib/routes";
 import { invalidateSchedule } from "@/lib/schedule";
 
 /**
@@ -160,7 +161,7 @@ function TrackDetailView({ id, onClose, onSchedule }: { id: string; onClose: () 
           )}
           {data.proposal ? (
             <Button asChild size="sm" variant="outline">
-              <Link href={`/freelancing/proposals/${data.proposal.id}`}>
+              <Link href={proposalPath(data.proposal.id)}>
                 <FileSignature />
                 Proposal · {PROPOSAL_STATUS_LABEL[data.proposal.status].label}
               </Link>

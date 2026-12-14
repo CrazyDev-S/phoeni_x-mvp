@@ -194,7 +194,8 @@ only ranks those. Both UIs show `match` with the list, so a list that drifts is
 plain to see.
 
 A model cannot promise "real and accessible" for small sites, so the search
-runs with web search where the model has it, and the server then checks the
+runs with web search on the provider's low-cost search model (Haiku 5.5 or
+GPT-6 Luna), and the server then checks the
 links concurrently (the same public-address check as proposal research,
 redirects followed by hand). Checks stop when the first fifteen live links in
 match order are confirmed; the seven spares are checked only as needed. A link
@@ -224,8 +225,8 @@ of it.
 Links can be ticked for the next draft, in the portal and on the card. The
 portal's draft buttons show how many, and the draft dialog lists them. Picks
 on the card are kept in the extension's storage per posting
-(`lib/portfolio.ts`), so the side panel's writer sees them as they change and
-says "Cites N portfolio links" above its button, with **Clear**. Picks keep
+(`lib/portfolio.ts`), so the writer in the row below sees them as they change
+and says "Uses N portfolio links" above its button, with **Clear**. Picks keep
 the list's order and clear on **Find again**. How the writer may use them is
 under "Writing a proposal".
 
@@ -347,8 +348,20 @@ A proposal row has a `kind`: `proposal` (the cover letter for Upwork's form)
 or `email` (an email to the client, with a `subject`). It is fixed when the
 row is made, and every version of the row is written in that form, so a
 posting can carry both. The portal's draft dialog, the job panel's **Draft
-proposal** / **Draft email** buttons and the extension's posting panel all
+proposal** / **Draft email** buttons and the extension's watch card all
 offer the switch; `GET /proposals?kind=` lists one form.
+
+In the extension the writer lives on the **client watch card** on Upwork
+(`upwork-watch.content/Writer.tsx`), as the row under the related portfolio,
+beside the client it is written for; the side panel no longer has one. One of
+the two rows is open at a time, and the card widens while the writer is. A
+content script can't call PhoeniX itself (it runs as Upwork's page: CORS, and
+mixed content against an http server), so the writer's calls go through the
+background, one port per call (`lib/api-relay.ts`). The port pings while a
+call is out, so the worker isn't evicted during a slow one such as
+regenerating a screening answer. The relay passes only the proposals,
+profiles and generations endpoints. The run itself is a generation on the
+server's worker, so closing the card stops following it, not the run.
 
 **Write as** defaults to **No profile** everywhere. `profile_id: null` on
 `POST /proposals/generate` means exactly that: the worker writes from the
@@ -404,7 +417,8 @@ Proposals and emails are written on a model of their own, `engine.MODEL`:
 Claude Sonnet 4.6 (`claude-sonnet-4-6`) when the user's provider is Anthropic,
 GPT-4.1 (`gpt-4.1`) when it is OpenAI. It is passed to `get_provider` as
 `pinned`, so it holds whatever heavy model Settings names; every other task
-still runs on the Settings tiers.
+still runs on the Settings tiers, except web search, which runs on the
+low-cost search model.
 
 `CONTRACT` adapts the method to the editor:
 

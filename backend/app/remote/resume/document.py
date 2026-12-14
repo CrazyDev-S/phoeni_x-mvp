@@ -26,10 +26,10 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-# Skills. A generated resume has four categories, so the most it can list is
-# four full ones; the default asks for a generous but still scannable 60.
-MAX_SKILLS_PER_CATEGORY = 20
-DEFAULT_SKILL_COUNT = 60
+# Skills. A generated resume targets 60–80 items across four categories.
+# The per-category ceiling is high so it never blocks the model.
+MAX_SKILLS_PER_CATEGORY = 40
+DEFAULT_SKILL_COUNT = 60  # the floor; prompts ask for up to a third more
 MAX_SKILL_COUNT = 4 * MAX_SKILLS_PER_CATEGORY
 
 Txt = Annotated[str, Field(min_length=1, max_length=400)]

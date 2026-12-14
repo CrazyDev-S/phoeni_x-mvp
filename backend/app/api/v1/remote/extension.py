@@ -18,13 +18,12 @@ from app.api.v1.remote.tailoring import generate_from_job, generate_from_story
 from app.core.deps import CurrentUser, Session
 from app.core.timezone import utc_now
 from app.llm.factory import get_provider
-from app.models.application import ApplicationStage, JobApplication, StageTemplate
+from app.models.application import JobApplication
 from app.models.enums import (
     ApplicationStatus,
     GenerationKind,
     GenerationStatus,
     ResumeStatus,
-    StageStatus,
 )
 from app.models.generation import Generation
 from app.models.job_link import JobLink
@@ -39,6 +38,7 @@ from app.remote.orchestration.form_pipeline import (
 from app.remote.orchestration.resume_facts import build_facts, flat_facts
 from app.remote.resume.document import Resume
 from app.remote.resume.parser import ResumeMarkdownError, parse
+from app.remote.services.applications import start_stages
 from app.remote.services.job_links import (
     find_link,
     job_key,
@@ -469,26 +469,7 @@ async def extension_save_application(
     if ref:
         await link_application_posting(session, row)
 
-    template = await session.scalar(
-        select(StageTemplate).where(
-            StageTemplate.user_id == user.id, StageTemplate.is_default.is_(True)
-        )
-    )
-    if template:
-        await session.refresh(template, ["items"])
-        for item in template.items:
-            session.add(
-                ApplicationStage(
-                    application_id=row.id,
-                    seq=item.seq,
-                    name=item.name,
-                    kind=item.kind,
-                    status=(
-                        StageStatus.PASSED if item.kind == "applied" else StageStatus.PENDING
-                    ),
-                )
-            )
-    await session.flush()
+    await start_stages(session, row)
     await session.refresh(row, ["stages"])
     return row
 

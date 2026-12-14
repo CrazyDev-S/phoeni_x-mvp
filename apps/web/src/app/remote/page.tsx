@@ -30,6 +30,7 @@ import { usePortal } from "@/hooks/use-portal";
 import { request } from "@/lib/api";
 import { formatDateTime, relative } from "@/lib/format";
 import type { Upcoming } from "@/components/shared/next-call";
+import { applicationPath, resumePath, tailoredPath } from "@/lib/routes";
 
 interface Page<T> {
   items: T[];
@@ -203,7 +204,7 @@ function InMotion({ loading, applications }: { loading: boolean; applications: A
               <TableRow key={a.id}>
                 <TableCell className="w-full max-w-0 min-w-56 py-1">
                   <Link
-                    href={`/remote/applications/${a.id}`}
+                    href={applicationPath(a.id)}
                     className="flex min-w-0 items-center gap-2 hover:underline"
                   >
                     <CompanyMark name={a.company_name} />
@@ -285,7 +286,7 @@ function LatestTailored({
                 <TableRow key={t.id}>
                   <TableCell className="max-w-0 py-1">
                     <Link
-                      href={`/remote/resumes/tailored/${t.id}`}
+                      href={tailoredPath(t.id)}
                       className="flex min-w-0 items-center gap-2 hover:underline"
                     >
                       <span className="min-w-0 truncate font-semibold">{t.job_title ?? t.display_name}</span>
@@ -338,7 +339,7 @@ function RecentResumes({ loading, rows }: { loading: boolean; rows: ResumeRow[] 
           {rows.slice(0, 6).map((r) => (
             <li key={r.id}>
               <Link
-                href={`/remote/resumes/${r.id}`}
+                href={resumePath(r.id)}
                 className="hover:bg-muted/50 flex min-w-0 items-center gap-2 px-3 py-1.5"
               >
                 <FileText className="text-muted-foreground size-3.5 shrink-0" />

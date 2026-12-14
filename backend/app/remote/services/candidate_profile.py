@@ -37,6 +37,15 @@ def generation_mode(profile: CandidateProfile | None) -> str:
     return "grounded" if has_history(profile) else "constructed"
 
 
+def candidate_input(profile: CandidateProfile | None) -> dict:
+    """The profile as a generation's input, under PipelineInput's own names."""
+    return {
+        "candidate_profile": profile.raw_profile_markdown if profile else None,
+        "candidate_location": profile.location if profile else None,
+        "candidate_education": list(profile.education or []) if profile else [],
+    }
+
+
 def profile_markdown(profile: CandidateProfile) -> str | None:
     """The CANDIDATE_PROFILE text, or None when the profile says nothing."""
     identity = [

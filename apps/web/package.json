@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "NODE_OPTIONS='--require ./scripts/origin-form.cjs' next dev --port 3000",
+    "dev:desktop": "next dev --port 3000",
     "build": "next build",
     "start": "NODE_OPTIONS='--require ./scripts/origin-form.cjs' next start --port 3000",
     "lint": "next lint",
@@ -12,6 +13,7 @@
   "dependencies": {
     "@phoenix/api-types": "*",
     "@tanstack/react-query": "^5.102.0",
+    "@tauri-apps/api": "^2.13.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.3.0",
     "date-fns": "^4.1.0",

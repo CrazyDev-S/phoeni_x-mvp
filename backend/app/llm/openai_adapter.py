@@ -11,6 +11,9 @@ which benefits both providers. What differs:
   written that way, so they are sent as they are.
 * Pricing is not carried in this project's authoritative reference, so cost is
   reported as unknown rather than guessed. See ``catalog.py``.
+* Tools arrive in Anthropic's shape (``app.llm.search``). Web search becomes
+  ``{"type": "web_search"}``, and its ``max_uses`` the request's
+  ``max_tool_calls``.
 """
 
 from __future__ import annotations
@@ -65,6 +68,10 @@ class OpenAIAdapter:
                     "schema": req.output_schema,
                 }
             }
+        if req.tools:
+            kwargs["tools"] = [_tool(t) for t in req.tools]
+            if uses := sum(t.get("max_uses", 0) for t in req.tools):
+                kwargs["max_tool_calls"] = uses
         if req.temperature is not None and self.caps.get("temperature"):
             kwargs["temperature"] = req.temperature
         return kwargs
@@ -124,10 +131,12 @@ class OpenAIAdapter:
             parsed = json.loads(text) if text else None
         except (ValueError, TypeError):
             parsed = None
+        # Callers retry or refuse a cut-off reply by Anthropic's name for it.
+        cut_off = getattr(getattr(resp, "incomplete_details", None), "reason", None)
         return LLMResponse(
             text=text,
             parsed=parsed,
-            stop_reason=getattr(resp, "status", None),
+            stop_reason="max_tokens" if cut_off == "max_output_tokens" else getattr(resp, "status", None),
             usage=usage,
             model=self.model,
             latency_ms=latency_ms,
@@ -168,12 +177,31 @@ def _to_input(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         content = m.get("content")
         if role == "system":
             role = "developer"
-        if isinstance(content, list):
+        if isinstance(content, list) and any(_is_image(part) for part in content):
+            content = [_part(part) for part in content]
+        elif isinstance(content, list):
             content = "\n".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
             )
         out.append({"role": role, "content": content})
     return out
+
+
+def _tool(tool: dict[str, Any]) -> dict[str, Any]:
+    if tool.get("name") == "web_search":
+        return {"type": "web_search"}
+    return tool
+
+
+def _is_image(part: Any) -> bool:
+    return isinstance(part, dict) and part.get("type") == "image"
+
+
+def _part(part: dict[str, Any]) -> dict[str, Any]:
+    if _is_image(part):
+        source = part["source"]
+        return {"type": "input_image", "image_url": f"data:{source['media_type']};base64,{source['data']}"}
+    return {"type": "input_text", "text": part.get("text", "")}
 
 
 def _translate(exc: Exception) -> LLMError:

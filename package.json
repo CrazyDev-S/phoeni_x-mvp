@@ -9,18 +9,23 @@
   "scripts": {
     "dev:web": "npm run dev -w @phoenix/web",
     "dev:ext": "npm run dev -w @phoenix/extension",
+    "dev:desktop": "npm run dev -w @phoenix/desktop",
     "build:web": "npm run build -w @phoenix/web",
     "build:ext": "npm run build -w @phoenix/extension",
+    "build:desktop": "npm run build -w @phoenix/desktop",
+    "publish:desktop": "node scripts/publish-desktop.mjs",
     "types": "npm run generate -w @phoenix/api-types",
     "lint": "npm run lint --workspaces --if-present",
     "zip:ext": "npm run zip -w @phoenix/extension",
     "brand": "node scripts/brand-assets.mjs",
-    "icons": "node scripts/resume-icons.mjs"
+    "icons": "node scripts/resume-icons.mjs",
+    "page-engine": "esbuild apps/extension/src/page-engine.ts --bundle --format=iife --target=chrome120 --alias:@=./apps/extension/src --banner:js=\"var defineUnlistedScript=(f)=>f;\" --outfile=backend/app/remote/autoapply/page-engine.js"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "sharp": "^0.35.4"
   }
 }

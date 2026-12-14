@@ -6,7 +6,9 @@ import {
   KanbanSquare,
   LayoutDashboard,
   MessageSquareText,
+  Rocket,
   Search,
+  Send,
   Sparkles,
   UserRound,
   Wrench,
@@ -45,6 +47,8 @@ const WORKSPACE: Record<PortalId, NavItem[]> = {
     { href: portalPath("remote"), label: "Overview", Icon: LayoutDashboard, exact: true },
     { href: portalPath("remote", "resumes"), label: "Resumes", Icon: FileText },
     { href: portalPath("remote", "tailor"), label: "Tailor", Icon: Sparkles },
+    { href: portalPath("remote", "auto-apply"), label: "Auto apply", Icon: Rocket },
+    { href: portalPath("remote", "outreach"), label: "Outreach", Icon: Send },
     { href: portalPath("remote", "applications"), label: "Applications", Icon: Briefcase },
   ],
 };

@@ -3,8 +3,9 @@
 The URL space mirrors the product's shape:
 
     /api/v1/auth, /settings, /generations   account and platform
+    /api/v1/desktop/updates                  new versions of the installed app
     /api/v1/remote/...                       the Remote category (resumes, tailoring,
-                                             applications, the browser extension)
+                                             applications, auto apply, outreach, the browser extension)
     /api/v1/freelancing/...                  the Freelancing category (the shared
                                              Upwork job list the extension fills,
                                              client watch and team alerts, focus,
@@ -20,12 +21,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import auth, generations, settings
+from app.api.v1 import auth, desktop, generations, settings
 from app.api.v1.freelancing import jobs, profile, profile_versions, proposals, tracking, watch
 from app.api.v1.remote import (
     applications,
+    auto_apply,
     exports,
     extension,
+    extension_package,
+    outreach,
     resumes,
     tailored_resumes,
     tailoring,
@@ -34,11 +38,21 @@ from app.api.v1.shared import interview, maintenance, meetings
 
 api_router = APIRouter(prefix="/api/v1")
 
-for module in (auth, settings, generations):
+for module in (auth, settings, generations, desktop):
     api_router.include_router(module.router)
 
 remote_router = APIRouter(prefix="/remote")
-for module in (resumes, tailored_resumes, tailoring, exports, applications, extension):
+for module in (
+    resumes,
+    tailored_resumes,
+    tailoring,
+    exports,
+    applications,
+    auto_apply,
+    outreach,
+    extension,
+    extension_package,
+):
     remote_router.include_router(module.router)
 
 freelancing_router = APIRouter(prefix="/freelancing")

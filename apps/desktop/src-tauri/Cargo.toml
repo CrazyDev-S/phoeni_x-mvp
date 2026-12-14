@@ -1,0 +1,25 @@
+[package]
+name = "phoenix-desktop"
+version = "0.2.0"
+description = "PhoeniX, as a desktop app"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+percent-encoding = "2"
+serde_json = "1"
+tauri = "2.13"
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-updater = "2.14"
+tauri-plugin-window-state = "2.5"
+tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

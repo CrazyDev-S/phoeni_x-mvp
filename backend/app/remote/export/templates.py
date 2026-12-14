@@ -20,10 +20,6 @@ MUTED = "595959"
 WHITE = "FFFFFF"
 DARK_BAND = "333333"
 
-# The order the sample designs lay their sections out in. Projects, when
-# there are any, follow experience.
-SECTIONS = ("summary", "experience", "projects", "education", "skills", "languages", "certifications")
-
 # Colour roles a template points at; resolved against the chosen accent.
 Role = Literal["ink", "accent", "white"]
 
@@ -54,13 +50,11 @@ class Template:
     heading_color: Role = "ink"
     heading_pt: float = 11.0
 
-    sections: tuple[str, ...] = SECTIONS
-
     # -- entries
     entry: Literal["inline", "stacked", "company_first"] = "inline"
     date_color: Role = "ink"
     bullet: str = "•"
-    skills_cols: int = 0  # 0 = label | values table
+    skills_cols: int = 0  # 0 = label | values table; a resume has four categories
 
 
 @dataclass(frozen=True)
@@ -165,7 +159,7 @@ TEMPLATES: dict[str, Template] = {
             entry="stacked",
             date_color="accent",
             bullet="–",
-            skills_cols=3,
+            skills_cols=2,
         ),
         Template(
             key="bold",
@@ -183,7 +177,7 @@ TEMPLATES: dict[str, Template] = {
             heading_rule="bar",
             heading_pt=12,
             date_color="accent",
-            skills_cols=3,
+            skills_cols=2,
         ),
         Template(
             key="editorial",
@@ -204,7 +198,7 @@ TEMPLATES: dict[str, Template] = {
             heading_color="accent",
             heading_pt=13,
             entry="company_first",
-            skills_cols=3,
+            skills_cols=2,
         ),
         Template(
             key="centered",
@@ -224,7 +218,6 @@ TEMPLATES: dict[str, Template] = {
         Template(
             key="clean",
             label="Clean",
-            sections=("summary", "experience", "projects", "education", "certifications", "skills", "languages"),
             font="Arial",
             accent="1F7A70",
             name_pt=26,
@@ -236,7 +229,7 @@ TEMPLATES: dict[str, Template] = {
             heading_icon=True,
             heading_color="accent",
             heading_pt=13,
-            skills_cols=3,
+            skills_cols=2,
         ),
         Template(
             key="corporate",

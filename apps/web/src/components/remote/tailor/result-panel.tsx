@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import type { GenerationState } from "@/hooks/use-generation";
 import { downloadDocx } from "@/lib/api";
+import { resumePath, tailoredPath } from "@/lib/routes";
 
 function percent(report: Record<string, unknown> | null, key: string): number | null {
   const raw = report?.[key];
@@ -132,13 +133,9 @@ export function ResultPanel({ state }: { state: GenerationState }) {
           <Button
             size="sm"
             variant="brand"
-            onClick={() =>
-              router.push(
-                isTailored
-                  ? `/remote/resumes/tailored/${state.resultId}`
-                  : `/remote/resumes/${state.resultId}`,
-              )
-            }
+            onClick={() => {
+              if (state.resultId) router.push((isTailored ? tailoredPath : resumePath)(state.resultId));
+            }}
           >
             <ExternalLink />
             {isTailored ? "Review and edit" : "Open and edit"}

@@ -103,7 +103,7 @@ function NextCheck({ state, paused, checking }: { state: UpworkTabState; paused:
  * left open every few minutes - so this is the dashboard: on or paused, what
  * this page holds, when it next refreshes, and what went in today. With one
  * posting open it is about that posting alone (`upwork/Posting`): who posted
- * it, who is viewing it, and its proposal.
+ * it and who is viewing it. Its proposal is written on the page's watch card.
  */
 export function UpworkTab({ portalUrl }: { portalUrl: string }) {
   const tab = useActiveTab();

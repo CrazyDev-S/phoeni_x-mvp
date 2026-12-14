@@ -92,7 +92,7 @@ async def drain(gen):
 
 @pytest.mark.asyncio
 async def test_happy_path_produces_a_result(aran_markdown: str) -> None:
-    provider = StubProvider([LEDGER_JSON, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, aran_markdown])
     pipeline = ResumePipeline(provider)
     events = await drain(
         pipeline.generate(
@@ -105,19 +105,19 @@ async def test_happy_path_produces_a_result(aran_markdown: str) -> None:
     assert events[-1].type == "done"
     assert result.resume.header.name == "Aran Thammasiri"
     assert result.ledger["total_years"] == 9
-    assert result.flags["must_verify"] == ["Confirm the Veeva backlog figure"]
+    assert result.flags is None
     assert result.report["must_have_total"] == 2
     assert result.report["must_have_covered"] == 2
     assert result.report["nice_to_have_covered"] == 0  # Rust genuinely absent
     assert result.needs_review is False
-    # Exactly three model calls: scenario, draft, flags.
-    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "flags"]
+    # Two model calls: scenario and draft. Interview prep is on-demand.
+    assert [c["purpose"] for c in result.calls] == ["scenario", "draft"]
 
 
 @pytest.mark.asyncio
 async def test_system_prefix_is_byte_identical_across_turns(aran_markdown: str) -> None:
     """The cached prefix must not drift between turns, or caching pays nothing."""
-    provider = StubProvider([LEDGER_JSON, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, aran_markdown])
     await drain(ResumePipeline(provider).generate(PipelineInput(target_title="X")))
 
     prefixes = {r.system[0].text for r in provider.requests}
@@ -130,7 +130,7 @@ async def test_system_prefix_is_byte_identical_across_turns(aran_markdown: str) 
 @pytest.mark.asyncio
 async def test_volatile_values_stay_out_of_the_system_prompt(aran_markdown: str) -> None:
     """Today's date and the mode belong in the user turn, never the prefix."""
-    provider = StubProvider([LEDGER_JSON, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, aran_markdown])
     await drain(
         ResumePipeline(provider).generate(
             PipelineInput(target_title="X", today=date(2026, 9, 11), base_country="Thailand")
@@ -145,7 +145,7 @@ async def test_volatile_values_stay_out_of_the_system_prompt(aran_markdown: str)
 @pytest.mark.asyncio
 async def test_validation_failure_triggers_one_repair_turn(aran_markdown: str) -> None:
     broken = aran_markdown.replace("Mentored 4 engineers", "Mentored several engineers")
-    provider = StubProvider([LEDGER_JSON, broken, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, broken, aran_markdown])
     result = (
         await drain(
             ResumePipeline(provider).generate(
@@ -154,7 +154,7 @@ async def test_validation_failure_triggers_one_repair_turn(aran_markdown: str) -
         )
     )[-1].data["result"]
 
-    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "draft", "flags"]
+    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "draft"]
     repair = provider.requests[2].messages[-1]["content"]
     assert "PLACEHOLDER_TOKEN" in repair
     assert "several" in repair
@@ -164,7 +164,7 @@ async def test_validation_failure_triggers_one_repair_turn(aran_markdown: str) -
 @pytest.mark.asyncio
 async def test_parse_failure_reports_the_line_in_the_repair_turn(aran_markdown: str) -> None:
     garbage = "---\nname: A\ntitle: B\nlocation: C\n---\n\n## TECHNICAL SKILLS\n\n- nope\n"
-    provider = StubProvider([LEDGER_JSON, garbage, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, garbage, aran_markdown])
     await drain(
         ResumePipeline(provider).generate(
             PipelineInput(target_title="X", today=date(2026, 9, 11))
@@ -192,11 +192,11 @@ async def generate(provider: StubProvider):
 async def test_repairs_continue_until_the_draft_is_clean(aran_markdown: str) -> None:
     """Regression: repairs stopped after two rounds and shipped the errors."""
     drafts = [vague(aran_markdown, w) for w in ("several", "various", "numerous")]
-    provider = StubProvider([LEDGER_JSON, *drafts, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, *drafts, aran_markdown])
     result = await generate(provider)
 
     assert [c["purpose"] for c in result.calls] == [
-        "scenario", "draft", "draft", "draft", "draft", "flags",
+        "scenario", "draft", "draft", "draft", "draft",
     ]
     assert result.needs_review is False
 
@@ -204,7 +204,7 @@ async def test_repairs_continue_until_the_draft_is_clean(aran_markdown: str) -> 
 @pytest.mark.asyncio
 async def test_an_error_that_survives_a_repair_is_called_out(aran_markdown: str) -> None:
     broken = vague(aran_markdown, "several")
-    provider = StubProvider([LEDGER_JSON, broken, broken, aran_markdown, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, broken, broken, aran_markdown])
     await generate(provider)
 
     first, second = (provider.requests[i].messages[-1]["content"] for i in (2, 3))
@@ -216,7 +216,7 @@ async def test_an_error_that_survives_a_repair_is_called_out(aran_markdown: str)
 async def test_a_stuck_model_stops_early_and_the_result_is_flagged(aran_markdown: str) -> None:
     """The same errors back draft after draft will not change with more spend."""
     broken = vague(aran_markdown, "several")
-    provider = StubProvider([LEDGER_JSON, *[broken] * STALL_DRAFTS, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, *[broken] * STALL_DRAFTS])
     result = await generate(provider)
 
     drafts = [c for c in result.calls if c["purpose"] == "draft"]
@@ -232,7 +232,7 @@ async def test_repairs_are_capped_even_when_every_round_differs(aran_markdown: s
     words = ["several", "various", "numerous", "significant", "substantial", "multiple", "many"]
     assert len(words) > MAX_REPAIRS
     drafts = [vague(aran_markdown, w) for w in words[: MAX_REPAIRS + 1]]
-    provider = StubProvider([LEDGER_JSON, *drafts, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, *drafts])
     result = await generate(provider)
 
     assert len([c for c in result.calls if c["purpose"] == "draft"]) == MAX_REPAIRS + 1
@@ -243,7 +243,7 @@ async def test_repairs_are_capped_even_when_every_round_differs(aran_markdown: s
 async def test_the_draft_with_the_fewest_errors_is_kept(aran_markdown: str) -> None:
     one = vague(aran_markdown, "several")
     two = one.replace("214 customer vaults", "[N] customer vaults")
-    provider = StubProvider([LEDGER_JSON, one, *[two] * STALL_DRAFTS, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, one, *[two] * STALL_DRAFTS])
     result = await generate(provider)
 
     assert len([f for f in result.findings if f.severity == "error"]) == 1
@@ -307,7 +307,7 @@ async def test_an_upgrade_never_leaves_a_resume_worse(aran_markdown: str) -> Non
 @pytest.mark.asyncio
 async def test_unparseable_after_all_repairs_raises(aran_markdown: str) -> None:
     garbage = "---\nname: A\ntitle: B\nlocation: C\n---\n\n## TECHNICAL SKILLS\n\n- nope\n"
-    provider = StubProvider([LEDGER_JSON, garbage, garbage, garbage, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, garbage, garbage, garbage])
     with pytest.raises(ResumeMarkdownError):
         await drain(
             ResumePipeline(provider).generate(PipelineInput(target_title="X"))
@@ -317,7 +317,7 @@ async def test_unparseable_after_all_repairs_raises(aran_markdown: str) -> None:
 @pytest.mark.asyncio
 async def test_code_fences_are_stripped(aran_markdown: str) -> None:
     fenced = f"```markdown\n{aran_markdown}```"
-    provider = StubProvider([LEDGER_JSON, fenced, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, fenced])
     result = (
         await drain(
             ResumePipeline(provider).generate(
@@ -332,10 +332,10 @@ async def test_code_fences_are_stripped(aran_markdown: str) -> None:
 @pytest.mark.asyncio
 async def test_a_preamble_around_the_resume_is_dropped(aran_markdown: str) -> None:
     wrapped = f"Here is the resume.\n\n```markdown\n{aran_markdown}```\n\nLet me know of changes."
-    provider = StubProvider([LEDGER_JSON, wrapped, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, wrapped])
     result = await generate(provider)
 
-    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "flags"]
+    assert [c["purpose"] for c in result.calls] == ["scenario", "draft"]
     assert result.content_markdown.startswith("---")
     assert "Let me know" not in result.content_markdown
 
@@ -362,10 +362,10 @@ async def test_a_refusal_ends_the_run_with_its_reason() -> None:
 @pytest.mark.asyncio
 async def test_a_refusal_during_repair_keeps_the_best_draft(aran_markdown: str) -> None:
     broken = vague(aran_markdown, "several")
-    provider = StubProvider([LEDGER_JSON, broken, REFUSAL, FLAGS_JSON])
+    provider = StubProvider([LEDGER_JSON, broken, REFUSAL])
     result = await generate(provider)
 
-    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "draft", "flags"]
+    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "draft"]
     assert "several" in result.content_markdown
     assert result.needs_review is True
 
@@ -492,7 +492,7 @@ async def test_a_truncated_turn_is_retried_with_more_headroom(aran_markdown: str
                 response.stop_reason = "max_tokens"
             return response
 
-    provider = TruncatingProvider([LEDGER_JSON, LEDGER_JSON, aran_markdown, FLAGS_JSON])
+    provider = TruncatingProvider([LEDGER_JSON, LEDGER_JSON, aran_markdown])
     result = (
         await drain(
             ResumePipeline(provider).generate(
@@ -522,13 +522,35 @@ async def test_truncating_twice_fails_loudly(aran_markdown: str) -> None:
         )
 
 
+ANALYZE_JSON = """{"company_name":"Acme","company_focus":"SaaS","company_industry":"tech",
+"company_tech_reputation":"","role_title":"Senior Engineer","standard_title":"Senior Software Engineer",
+"seniority":"senior","required_years":5,"core_stack":["Python"],"keyword_plan":[],
+"essential_experience":[],"domain":"","role_focus":"","hidden_priority":"",
+"spelling_locale":"en-US","work_arrangement":"remote","ideal_employer_profile":"",
+"input_problem":""}"""
+
+DISCOVER_EMPLOYERS_JSON = """{"employers":[
+{"employer":"Acme Corp","location":"SF","founded":2010,"still_active":true,
+"industry":"SaaS","headcount":"200","notable_projects":["Widget"],"tech_stack":["Python"],
+"engineering_culture":"agile","why_match":"relevant","sources":["https://acme.example.com"]}]}"""
+
+DISCOVER_EDUCATION_JSON = """{"university":"Springfield U","location":"Springfield",
+"global_ranking":500,"founded":1900,"strong_programs":["CS"],"degree":"B.S. Computer Science",
+"graduation_year":2017,"sources":["https://springfield.example.edu"]}"""
+
+
 @pytest.mark.asyncio
 async def test_research_off_means_no_search_tool_and_no_unsatisfiable_gate(
     aran_markdown: str,
 ) -> None:
     """Without a research tool the model cannot source a dossier, so enforcing
     DOSSIER_PROVENANCE would fail every Mode B run."""
-    provider = StubProvider([LEDGER_JSON, aran_markdown, FLAGS_JSON])
+    provider = RoutedStub({
+        "analyze": [ANALYZE_JSON],
+        "discover_employers": [DISCOVER_EMPLOYERS_JSON],
+        "discover_education": [DISCOVER_EDUCATION_JSON],
+        "draft": [aran_markdown],
+    })
     pipeline = ResumePipeline(provider, research_dossiers=False)
     result = (
         await drain(
@@ -566,11 +588,11 @@ CONSTRUCTED_RESEARCH = [
 
 
 @pytest.mark.asyncio
-async def test_research_on_searches_each_chosen_employer_and_enforces_dossiers(
+async def test_discovered_flow_searches_and_enforces_dossiers(
     aran_markdown: str,
 ) -> None:
-    """A verified dossier is the licence to name a company. The scenario picks
-    the companies; each is then searched in a call of its own, all at once."""
+    """The discovered flow finds employers and education via web search.
+    An employer without sources becomes an unverified dossier."""
 
     class Searchable(RoutedStub):
         caps: ClassVar[dict] = {
@@ -578,13 +600,23 @@ async def test_research_on_searches_each_chosen_employer_and_enforces_dossiers(
             "web_search_tool_type": "web_search_20260209",
         }
 
-    # KBTG comes back unsourced. No draft can source it, so the first draft
-    # stands, with no repair turn, and the run goes back for review.
+    # KBTG has no sources → unverified dossier → DOSSIER_PROVENANCE error.
+    discover_employers = """{"employers":[
+{"employer":"Veeva Systems","location":"Pleasanton","founded":2007,"still_active":true,
+"industry":"life-sciences","headcount":"6000","notable_projects":["Vault"],"tech_stack":["Java"],
+"engineering_culture":"product","why_match":"SaaS platform","sources":["https://www.veeva.com/about/"]},
+{"employer":"Accenture","location":"Bangkok","founded":1989,"still_active":true,
+"industry":"consulting","headcount":"700000","notable_projects":[],"tech_stack":["Java"],
+"engineering_culture":"consulting","why_match":"scale","sources":["https://www.accenture.com/"]},
+{"employer":"KASIKORN Business-Technology Group (KBTG)","location":"Bangkok","founded":2018,
+"still_active":true,"industry":"fintech","headcount":"3000","notable_projects":[],"tech_stack":["Java"],
+"engineering_culture":"bank","why_match":"fintech","sources":[]}]}"""
+
     provider = Searchable({
-        "scenario": [CONSTRUCTED_LEDGER],
-        "company_research": list(CONSTRUCTED_RESEARCH),
+        "analyze": [ANALYZE_JSON],
+        "discover_employers": [discover_employers],
+        "discover_education": [DISCOVER_EDUCATION_JSON],
         "draft": [aran_markdown],
-        "flags": [FLAGS_JSON],
     })
     result = (
         await drain(
@@ -597,18 +629,11 @@ async def test_research_on_searches_each_chosen_employer_and_enforces_dossiers(
         )
     )[-1].data["result"]
 
-    scenario = by_purpose(provider, "scenario")
-    assert not scenario.tools, "the scenario searched instead of the research stage"
-    instruction = scenario.messages[0]["content"]
-    assert "searched separately" in instruction
-    # Nothing should tell the model to avoid real employers when it can research.
-    assert "do NOT name real employers" not in instruction
+    # The discovery stages get search tools.
+    analyze = by_purpose(provider, "analyze")
+    assert analyze.tools and analyze.tools[0]["type"] == "web_search_20260209"
 
-    research = [r for r in provider.requests if r.purpose == "company_research"]
-    assert len(research) == 3, "one research call per employer"
-    assert all(r.tools[0]["max_uses"] == 3 for r in research)
-
-    # The sources land in the ledger, where the dossier rule reads them.
+    # The sources land in the ledger via _build_ledger.
     dossiers = {d["employer"]: d for d in result.ledger["dossiers"]}
     assert dossiers["Veeva Systems"]["sources"] == ["https://www.veeva.com/about/"]
     assert dossiers["Veeva Systems"]["verification"] == "verified_external"
@@ -617,14 +642,11 @@ async def test_research_on_searches_each_chosen_employer_and_enforces_dossiers(
     # An unsourced company is still a hard error; the sourced ones pass.
     dossier = [f for f in result.findings if f.rule_id == "DOSSIER_PROVENANCE"]
     assert dossier and all(f.severity == "error" and "KBTG" in f.message for f in dossier)
-    assert [c["purpose"] for c in result.calls].count("draft") == 1, "repaired the unrepairable"
     assert result.needs_review is True
 
-    # The draft compiles at low effort, with the research and without a tool.
+    # The draft compiles at low effort and without a tool.
     draft = by_purpose(provider, "draft")
     assert draft.effort == "low" and not draft.tools
-    assert "EMPLOYER RESEARCH" in draft.messages[-1]["content"]
-    assert not by_purpose(provider, "flags").tools
 
 
 @pytest.mark.asyncio
@@ -746,7 +768,6 @@ def staged_provider(aran_markdown: str, **overrides) -> RoutedStub:
         "company_research": list(COMPANY_JSON),
         "education_research": [EDUCATION_JSON],
         "draft": [aran_markdown],
-        "flags": [FLAGS_JSON],
     }
     return RoutedStub(replies | overrides)
 
@@ -766,7 +787,7 @@ async def test_a_posting_runs_through_criteria_scenario_research_and_compile(
     purposes = [c["purpose"] for c in result.calls]
     assert purposes[:2] == ["criteria", "scenario"]
     assert sorted(purposes[2:5]) == ["company_research", "company_research", "education_research"]
-    assert purposes[5:] == ["draft", "flags"]
+    assert purposes[5:] == ["draft"]
     assert [e.data["phase"] for e in events if e.type == "phase"][:4] == [
         "criteria", "scenario", "research", "draft",
     ]
@@ -829,7 +850,7 @@ async def test_no_history_means_no_research(aran_markdown: str) -> None:
     provider = staged_provider(aran_markdown)
     result = (await drain(ResumePipeline(provider).generate(staged_spec(None))))[-1].data["result"]
 
-    assert [c["purpose"] for c in result.calls] == ["criteria", "scenario", "draft", "flags"]
+    assert [c["purpose"] for c in result.calls] == ["criteria", "scenario", "draft"]
 
 
 @pytest.mark.asyncio
@@ -847,7 +868,7 @@ async def test_a_failed_research_call_does_not_fail_the_run(aran_markdown: str) 
 
     assert "education" not in result.research
     assert len(result.research["employers"]) == 2
-    assert result.flags is not None
+    assert result.resume is not None
 
 
 @pytest.mark.asyncio
@@ -867,20 +888,61 @@ async def test_only_research_turns_get_the_search_tool(aran_markdown: str) -> No
     assert [r.tools[0]["max_uses"] for r in company] == [3, 3]  # three searches per employer
     assert all("search with web_search before you answer" in r.messages[0]["content"] for r in company)
     assert by_purpose(provider, "education_research").tools[0]["max_uses"] == 3
-    for purpose in ("criteria", "scenario", "draft", "flags"):
+    for purpose in ("criteria", "scenario", "draft"):
         assert not by_purpose(provider, purpose).tools, f"{purpose} was sent a tool"
 
 
 @pytest.mark.asyncio
-async def test_a_constructed_scenario_keeps_to_one_conversation(aran_markdown: str) -> None:
-    provider = StubProvider([LEDGER_JSON, aran_markdown, FLAGS_JSON])
+async def test_a_constructed_scenario_uses_discovered_flow(aran_markdown: str) -> None:
+    provider = RoutedStub({
+        "analyze": [ANALYZE_JSON],
+        "discover_employers": [DISCOVER_EMPLOYERS_JSON],
+        "discover_education": [DISCOVER_EDUCATION_JSON],
+        "draft": [aran_markdown],
+    })
     result = (
         await drain(ResumePipeline(provider).generate(staged_spec(None, mode="constructed")))
     )[-1].data["result"]
 
-    assert [c["purpose"] for c in result.calls] == ["scenario", "draft", "flags"]
+    purposes = [c["purpose"] for c in result.calls]
+    assert purposes[0] == "analyze"
+    assert "discover_employers" in purposes
+    assert "discover_education" in purposes
+    assert purposes[-1] == "draft"
     assert UPWORK_POSTING in provider.requests[0].messages[0]["content"]
     assert result.criteria is None
+
+
+@pytest.mark.asyncio
+async def test_the_resume_profile_reaches_a_constructed_resume(aran_markdown: str) -> None:
+    """It was queued and then dropped: the model invented a name and contacts."""
+    provider = RoutedStub({
+        "analyze": [ANALYZE_JSON],
+        "discover_employers": [DISCOVER_EMPLOYERS_JSON],
+        "draft": [aran_markdown],
+    })
+    profile = "- Name: Mira Okafor\n- Location: Lisbon, Portugal\n- Email: mira@example.com"
+    result = (
+        await drain(
+            ResumePipeline(provider).generate(
+                staged_spec(
+                    profile,
+                    mode="constructed",
+                    candidate_location="Lisbon, Portugal",
+                    candidate_education=["BSc, University of Lisbon, 2016"],
+                )
+            )
+        )
+    )[-1].data["result"]
+
+    assert profile in by_purpose(provider, "draft").messages[0]["content"]
+    # Discovery searches where they live, and never sees their contacts.
+    for purpose in ("analyze", "discover_employers"):
+        content = by_purpose(provider, purpose).messages[0]["content"]
+        assert "CANDIDATE LOCATION: Lisbon, Portugal" in content and "mira@" not in content
+    # Their own education stands: none was searched for.
+    assert "discover_education" not in [c["purpose"] for c in result.calls]
+    assert result.ledger["education"] == "BSc, University of Lisbon, 2016"
 
 
 def test_platform_names_are_scrubbed_from_criteria() -> None:

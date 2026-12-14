@@ -1,8 +1,8 @@
 /**
  * Reading a freelancer's Upwork profile, for the portal's "fill from link".
  *
- * The link opens in a background tab beside the portal, in the user's own
- * browser: signed in, past Upwork's bot checks, the profile as they see it.
+ * The link opens in a background tab, beside the portal when that is a tab too,
+ * in the user's own browser: signed in, past Upwork's bot checks, the profile as they see it.
  * Each page is read once it settles: the link's page, then every other view of
  * the same freelancer it links to (its specialized profiles). The tab closes
  * when done, whatever happens.
@@ -12,6 +12,8 @@
  * (`app.freelancing.profile_import`), so an Upwork redesign is a server fix,
  * not an extension release.
  */
+
+import { loaded } from "./page";
 
 export interface ProfileView {
   url: string;
@@ -34,7 +36,6 @@ const SIGN_IN_PATH = /login|account-security|signup/i;
 const BOT_CHECK = /verify you are human|just a moment|checking your browser|unusual traffic|press (and|&) hold/i;
 // The link's page and its specialized profiles (Upwork allows a handful).
 const MAX_VIEWS = 6;
-const LOAD_MS = 30_000;
 const SETTLE_MS = 12_000;
 // Past this, the views read so far are what the portal gets.
 const TOTAL_MS = 75_000;
@@ -51,14 +52,6 @@ export function profileLink(value: string): string | null {
   } catch {
     return null;
   }
-}
-
-export function installProfileReader(): void {
-  chrome.runtime.onMessage.addListener((message: { type?: string; url?: string }, sender, sendResponse) => {
-    if (message?.type !== "upwork:read-profile") return false;
-    void readProfile(String(message.url ?? ""), sender.tab).then(sendResponse);
-    return true;
-  });
 }
 
 export async function readProfile(link: string, beside?: chrome.tabs.Tab): Promise<ProfileRead> {
@@ -101,37 +94,6 @@ export async function readProfile(link: string, beside?: chrome.tabs.Tab): Promi
 
 function view({ url, title, text }: PageRead): ProfileView {
   return { url, title, text };
-}
-
-/**
- * Resolves once the tab's page has loaded, or after LOAD_MS regardless. With
- * `navigate`, only a load that starts after it counts: right after an update
- * the tab still reports the page it is leaving as complete.
- */
-function loaded(tabId: number, navigate?: () => Promise<unknown>): Promise<void> {
-  return new Promise((resolve) => {
-    let started = !navigate;
-    const done = () => {
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(onUpdated);
-      resolve();
-    };
-    const onUpdated = (id: number, change: { status?: string }) => {
-      if (id !== tabId) return;
-      if (change.status === "loading") started = true;
-      else if (change.status === "complete" && started) done();
-    };
-    const timer = setTimeout(done, LOAD_MS);
-    chrome.tabs.onUpdated.addListener(onUpdated);
-    if (navigate) {
-      navigate().catch(done);
-    } else {
-      // A new tab that finished before the listener was added sends no more events.
-      void chrome.tabs.get(tabId).then((tab) => {
-        if (tab.status === "complete" && tab.url?.startsWith("http")) done();
-      }, done);
-    }
-  });
 }
 
 async function readTab(tabId: number): Promise<PageRead | null> {

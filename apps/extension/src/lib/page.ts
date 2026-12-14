@@ -141,6 +141,23 @@ export async function extractJob(tabId: number): Promise<JobExtract | null> {
   )[0];
 }
 
+/** The Greenhouse, Lever and Ashby addresses a page carries: its frames' own, and what it links to. */
+export async function boardLinks(tabId: number): Promise<string[]> {
+  await wake(tabId);
+  const results = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: "ISOLATED",
+    func: () => [
+      location.href,
+      ...Array.from(document.querySelectorAll("a[href], iframe[src], script[src]"), (el) =>
+        el instanceof HTMLAnchorElement ? el.href : (el as HTMLIFrameElement | HTMLScriptElement).src,
+      ),
+    ],
+  });
+  const found = results.flatMap((r) => (r.result as string[] | undefined) ?? []);
+  return [...new Set(found)].filter((url) => /greenhouse\.io|lever\.co|ashbyhq\.com/i.test(url)).slice(0, 200);
+}
+
 /**
  * Whether text reads as prose rather than code or encoded data: at least half
  * its characters in plain words. The backend's own test for a posting
@@ -243,4 +260,35 @@ export async function fillForms(tabId: number, steps: FillStep[]): Promise<FillR
     results.push(...(filled ?? []));
   }
   return results;
+}
+
+/**
+ * Resolves once the tab's page has loaded, or after `waitMs` regardless. With
+ * `navigate`, only a load that starts after it counts: right after an update
+ * the tab still reports the page it is leaving as complete.
+ */
+export function loaded(tabId: number, navigate?: () => Promise<unknown>, waitMs = 30_000): Promise<void> {
+  return new Promise((resolve) => {
+    let started = !navigate;
+    const done = () => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      resolve();
+    };
+    const onUpdated = (id: number, change: { status?: string }) => {
+      if (id !== tabId) return;
+      if (change.status === "loading") started = true;
+      else if (change.status === "complete" && started) done();
+    };
+    const timer = setTimeout(done, waitMs);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    if (navigate) {
+      navigate().catch(done);
+    } else {
+      // A new tab that finished before the listener was added sends no more events.
+      void chrome.tabs.get(tabId).then((tab) => {
+        if (tab.status === "complete" && tab.url?.startsWith("http")) done();
+      }, done);
+    }
+  });
 }

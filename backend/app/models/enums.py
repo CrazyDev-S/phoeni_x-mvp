@@ -81,6 +81,8 @@ class GenerationKind(StrEnum):
     PROFILE = "profile"
     # Freelancing: live products like a posting's, found on the web for its shared row.
     PORTFOLIO = "portfolio"
+    # Remote: one outreach contact's company researched, resume fitted, email drafted.
+    OUTREACH = "outreach"
 
 
 class GenerationStatus(StrEnum):
@@ -190,3 +192,28 @@ class ProposalKind(StrEnum):
 
     PROPOSAL = "proposal"
     EMAIL = "email"
+
+
+class ApplyStatus(StrEnum):
+    """Where one posting stands in auto apply. WAITING needs a person."""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    WAITING = "waiting"
+    APPLIED = "applied"
+    SKIPPED = "skipped"
+    FAILED = "failed"
+
+
+class OutreachStatus(StrEnum):
+    """Where one address on an uploaded email list stands."""
+
+    NEW = "new"
+    PREPARING = "preparing"
+    # Company researched, resume fitted, email drafted: the user's to read and send.
+    READY = "ready"
+    FAILED = "failed"
+    QUEUED = "queued"
+    SENDING = "sending"
+    SENT = "sent"
+    SKIPPED = "skipped"

@@ -41,6 +41,7 @@ All three surfaces build and run.
 | **Remote** — Generation pipeline: 3 turns, 2 Python gates, bounded repair | Done |
 | **Remote** — Tailoring (job- and instruction-based), applications, interview stages | Done |
 | **Remote** — Chrome MV3 side panel (5 tabs, scan + fill engines, many tabs at once) | Done |
+| **Remote** — Auto apply: this week's remote jobs on the job sites you switch on, applied to in an embedded browser | Done (Greenhouse, Lever, Ashby) |
 | **Freelancing** — Shared Upwork job list: the extension captures postings as people browse, one row per Upwork job id, race-free registration, Upwork's wording read on the server | Done |
 | **Freelancing** — Phase 1: browse and filter the shared list as you type, in pages, with a detail panel; read/unread, focus, hide (per user); delete (for everyone, undoable); saved searches, "open to my country" | Done |
 | **Freelancing** — Phase 2 (initial): freelancer profiles, proposals, the engine seam + a template engine | Done — awaiting the prompt |
@@ -69,6 +70,7 @@ sudo -u postgres createdb -O remote_assist remote_assist
 cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/playwright install --with-deps chromium   # auto apply's browser
 cp .env.example .env        # then replace APP_SECRET_KEY and APP_KEK
 .venv/bin/python -m app.db.schema     # build the schema from the models
 .venv/bin/uvicorn app.main:app --reload --port 8000
@@ -114,6 +116,13 @@ npm run dev:web                # http://localhost:3000
 # 4. Extension
 npm run build:ext              # then load apps/extension/.output/chrome-mv3
                                # via chrome://extensions -> Load unpacked
+```
+
+```bash
+# 5. Desktop app (needs Rust, see docs/desktop.md)
+npm run dev:desktop            # the portal in its own window, reloading as you edit
+npm run build:desktop          # an installer for the system you are on
+git tag v0.3.0 && git push origin v0.3.0   # build that version and update installed apps
 ```
 
 API docs at <http://localhost:8000/docs>; the OpenAPI document both frontends
@@ -268,7 +277,9 @@ redirect to their `/remote/...` homes.
 - **All LLM network I/O in the extension lives in the side panel**, never the
   service worker: MV3 workers are evicted after ~30s idle and a generation
   takes 60-180s. The worker only makes short calls that must work with the
-  panel closed: the next-call badge and Upwork capture.
+  panel closed: the next-call badge, Upwork capture, and the relay for the
+  proposal writer on Upwork's watch card (a port per call, pinging to keep
+  the worker awake; the writing itself is a server generation).
 - **Provider differences are capability flags, not try/except.** `effort`
   errors on Haiku 4.5; `temperature` is rejected by current Anthropic models.
   See `app/llm/catalog.py`.

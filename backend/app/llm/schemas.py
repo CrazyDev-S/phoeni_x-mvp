@@ -274,6 +274,112 @@ EDUCATION_RECORD = obj(
 )
 
 
+# --- stage 1 (discovered): job analysis ------------------------------------
+
+JOB_ANALYSIS = obj(
+    {
+        "input_problem": INPUT_PROBLEM,
+        "company_name": text(
+            "The hiring company's name from the posting; empty if unstated."
+        ),
+        "company_focus": text(
+            "What the company focuses on — products, market, mission — from "
+            "web search. Empty when no company name."
+        ),
+        "company_industry": text("The company's industry and market segment."),
+        "company_tech_reputation": text(
+            "How the company is known technically: eng blog, open-source, "
+            "tech talks. Empty if unknown."
+        ),
+        "role_title": text(
+            "The role's title as the posting gives it, without posting words."
+        ),
+        "standard_title": text("The industry-standard equivalent."),
+        "seniority": text("IC, lead or manager, and the level."),
+        "required_years": integer("Minimum years asked; 0 if none."),
+        "core_stack": strings("The 2–6 core technologies the role is built on."),
+        "keyword_plan": KEYWORD_PLAN,
+        "essential_experience": strings(
+            "Experience the hire must already have, one item each."
+        ),
+        "domain": text("The industry domain."),
+        "role_focus": text(
+            "What specifically they want this hire to do — the core problem."
+        ),
+        "hidden_priority": text(
+            "The one problem this hire exists to solve, inferred."
+        ),
+        "spelling_locale": one_of(["US", "UK"], "From the posting's own spelling."),
+        "work_arrangement": text("Remote, hybrid or on-site."),
+        "ideal_employer_profile": text(
+            "The kind of past employers that would impress this hiring "
+            "company: industry, size, reputation, tech maturity."
+        ),
+    },
+    "Analysis of the job description and hiring company.",
+)
+
+
+# --- stage 2 (discovered): employer discovery ------------------------------
+
+DISCOVERED_EMPLOYER = obj(
+    {
+        "employer": text("Company name."),
+        "location": text("HQ or main office city, country."),
+        "founded": integer("Year founded."),
+        "still_active": boolean("Whether the company is still operating today."),
+        "industry": text("What they do / their sector."),
+        "headcount": text("Approximate size (at the employment period)."),
+        "notable_projects": strings(
+            "Well-known, impressive projects or products the company ships. "
+            "Real, publicly verifiable."
+        ),
+        "tech_stack": strings("Technologies the company is known to use."),
+        "engineering_culture": text(
+            "How their engineering org is known: blog, open-source, scale."
+        ),
+        "why_match": text(
+            "Why this employer fits the target role and would impress the "
+            "hiring company."
+        ),
+        "sources": SOURCES,
+    },
+    "A real, well-documented company suitable as a past employer.",
+)
+
+DISCOVERED_EMPLOYERS = obj(
+    {
+        "employers": array(
+            DISCOVERED_EMPLOYER,
+            "Three employers, one per era, ordered oldest first.",
+        ),
+    }
+)
+
+
+# --- stage 2 (discovered): education discovery -----------------------------
+
+DISCOVERED_EDUCATION = obj(
+    {
+        "university": text("University name."),
+        "location": text("City, country."),
+        "global_ranking": integer("Approximate QS / THE global ranking."),
+        "founded": integer("Year founded or chartered."),
+        "strong_programs": strings(
+            "Programs relevant to the target role."
+        ),
+        "degree": text(
+            "Recommended degree title in the university's own wording."
+        ),
+        "graduation_year": integer(
+            "A plausible graduation year for someone starting around 2012."
+        ),
+        "sources": SOURCES,
+    },
+    "A real university near the candidate's location, ranked 400–700 globally.",
+)
+
+
 # --- BLOCK 4: flags and interview prep --------------------------------------
 
 FLAGS_REPORT = obj(

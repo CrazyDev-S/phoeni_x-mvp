@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/table";
 import { downloadDocx } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { applicationPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 /** A job the resume is linked to; only an application has an id to open. */
@@ -76,7 +77,7 @@ const jobName = (job: LinkedJob) =>
 /** Opens the job's application, or the posting when it is only linked. */
 function JobLink({ job, ...props }: { job: LinkedJob } & Omit<ComponentProps<"a">, "href">) {
   if (job.application_id) {
-    return <Link href={`/remote/applications/${job.application_id}`} {...props} />;
+    return <Link href={applicationPath(job.application_id)} {...props} />;
   }
   return <a href={job.job_url ?? undefined} target="_blank" rel="noreferrer" {...props} />;
 }

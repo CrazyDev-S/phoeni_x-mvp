@@ -59,7 +59,7 @@ const NOT_READ: Record<NotRead, { title: string; description: string; openLink?:
   },
   "signed-out": {
     title: "Sign in to Upwork first",
-    description: "Upwork showed its sign-in page. Sign in in this browser, then fill again.",
+    description: "Upwork showed its sign-in page. Sign in in your browser, then fill again.",
     openLink: true,
   },
   blocked: {
@@ -69,7 +69,7 @@ const NOT_READ: Record<NotRead, { title: string; description: string; openLink?:
   },
   unreadable: {
     title: "The profile did not load",
-    description: "Check the link opens in this browser, then fill again.",
+    description: "Check the link opens in your browser, then fill again.",
     openLink: true,
   },
 };
@@ -121,7 +121,7 @@ export function ProfileLinkFill({
       const outcome = await readUpworkProfile(target);
       if (outcome.kind === "absent") {
         toast("Fill from link needs the PhoeniX extension", {
-          description: "It opens the profile in this browser, where you are signed in to Upwork.",
+          description: "It opens the profile in your browser, where you are signed in to Upwork.",
           action: { label: "Extension settings", onClick: () => router.push(EXTENSION_SETTINGS) },
         });
         return;

@@ -15,6 +15,9 @@ from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.db.schema import sync_enum_values
 from app.db.session import engine
+from app.remote.autoapply.boards import run_boards
+from app.remote.autoapply.runner import run_auto_apply
+from app.remote.outreach.loop import run_outreach
 from app.worker.runner import run_workers
 
 settings = get_settings()
@@ -37,14 +40,19 @@ async def lifespan(app: FastAPI):
         log.exception("enum sync failed at startup")
 
     stop = asyncio.Event()
-    task = None
+    tasks = []
     if settings.worker_in_process:
-        task = asyncio.create_task(run_workers(stop, settings.worker_concurrency))
+        tasks.append(asyncio.create_task(run_workers(stop, settings.worker_concurrency)))
+    # Always in this process: the portal watches its browser over a WebSocket.
+    tasks.append(asyncio.create_task(run_auto_apply(stop)))
+    tasks.append(asyncio.create_task(run_boards(stop)))
+    # Outreach lists prepared a few contacts at a time, and the outbox sent.
+    tasks.append(asyncio.create_task(run_outreach(stop)))
     try:
         yield
     finally:
         stop.set()
-        if task is not None:
+        for task in tasks:
             with contextlib.suppress(asyncio.CancelledError, TimeoutError):
                 await asyncio.wait_for(task, timeout=5)
         await engine.dispose()
@@ -69,6 +77,8 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+    # Downloads are named by the server; a browser hides this header otherwise.
+    expose_headers=["Content-Disposition"],
     max_age=600,
 )
 

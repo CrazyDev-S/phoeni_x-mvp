@@ -18,6 +18,7 @@ import type { ResumeProfile } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Section } from "../chrome-shell";
 import { ErrorNote, PanelField } from "../components";
+import { AutoApplyButton } from "./apply/AutoApplyButton";
 import { CurrentJob, type ResumeOption } from "./apply/CurrentJob";
 import { JobTabList } from "./apply/JobTabList";
 import { useJobBoard, type JobRow, type Mode } from "./apply/use-job-board";
@@ -292,6 +293,9 @@ export function ApplyTab({
                 </Button>
               )}
             </div>
+            <AutoApplyButton tabs={chosen.map((r) => r.tab)} portalUrl={portalUrl}>
+              Send {chosen.length > 0 ? chosen.length : ""} {chosen.length === 1 ? "tab" : "tabs"} to Auto apply
+            </AutoApplyButton>
             <p className="text-subtle text-center text-[10px] leading-snug">
               {mode === "generate"
                 ? "Selected tabs generate side by side, and each .docx downloads as it finishes. Each new resume becomes its tab's resume. Runs keep going if you close the panel."

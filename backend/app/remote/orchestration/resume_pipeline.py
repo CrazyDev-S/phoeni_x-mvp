@@ -1,21 +1,24 @@
 """The generation pipeline: staged calls around one conversation, and two
 Python gates.
 
-Why not a single call asking for all four blocks: the model would write the
+Why not a single call asking for all blocks: the model would write the
 resume and "12/12 PASS" in the same breath, so the gate would gate nothing.
 Splitting the turns lets real code sit between them.
 
-Why the scenario, the resume and the prep are turns of ONE conversation
-rather than independent calls: each call would re-pay the ~17k-token system
-prefix. Turns share a growing cached prefix, and Opus 5 accepts
-mid-conversation ``system`` messages, so a phase transition is an operator
-instruction that does not invalidate the cache.
+Why the scenario and the resume are turns of ONE conversation rather than
+independent calls: each call would re-pay the ~17k-token system prefix.
+Turns share a growing cached prefix, and Opus 5 accepts mid-conversation
+``system`` messages, so a phase transition is an operator instruction that
+does not invalidate the cache.
 
 Around that conversation sit stages with prompts of their own. The posting's
 criteria are read first, so the scenario is built from the work it describes
 rather than from the page it sat on - platform, proposal and boilerplate left
 behind. Research on the candidate's employers and education runs after the
 scenario, both at once, and feeds the turn that compiles the resume.
+
+Interview prep is a separate on-demand action (RESUME_PREP) triggered when
+the user gets contact from a client, not part of the generation pipeline.
 """
 
 from __future__ import annotations
@@ -31,13 +34,19 @@ from typing import Any
 
 from app.core.timezone import app_today
 from app.llm.prompts import (
+    ANALYZE_SYSTEM,
     COMPANY_RESEARCH_SYSTEM,
     CRITERIA_SYSTEM,
+    DISCOVER_EDUCATION_SYSTEM,
+    DISCOVER_EMPLOYERS_SYSTEM,
     EDUCATION_RESEARCH_SYSTEM,
-    FLAGS_TURN,
+    analyze_turn,
     company_research_turn,
+    compile_discovered_turn,
     compile_turn,
     criteria_turn,
+    discover_education_turn,
+    discover_employers_turn,
     draft_turn,
     education_research_turn,
     frozen_system_prompt,
@@ -60,12 +69,16 @@ from app.llm.provider import (
 )
 from app.llm.schemas import (
     COMPANY_RESEARCH,
+    DISCOVERED_EDUCATION,
+    DISCOVERED_EMPLOYERS,
     EDUCATION_RECORD,
     FLAGS_REPORT,
+    JOB_ANALYSIS,
     JOB_CRITERIA,
     SCENARIO_LEDGER,
     shape,
 )
+from app.llm.search import web_search_tools
 from app.llm.streaming import streamed_turn
 from app.remote.orchestration import ats_report
 from app.remote.orchestration.staging import (
@@ -103,6 +116,13 @@ MAX_OUTPUT_CEILING = 128_000
 # Searches a research turn may run: each employer, and the education, has a
 # turn of its own.
 SEARCHES_PER_ITEM = 3
+
+# The discovered flow's search budgets are larger: each stage must find, verify
+# and document real companies and universities via web search alone.
+ANALYZE_MAX_SEARCHES = 8
+DISCOVER_EMPLOYER_MAX_SEARCHES = 15
+DISCOVER_EDUCATION_MAX_SEARCHES = 8
+ANALYZE_MAX_TOKENS = 24_000
 
 # A generation's draft compiles a ledger whose every fact is already fixed, so
 # it needs little reasoning: at "high" it spent ~9k tokens on a 1.5k-token
@@ -150,6 +170,9 @@ class PipelineInput:
     base_country: str = "Thailand"
     job_description: str | None = None
     candidate_profile: str | None = None
+    # The profile's facts that steer discovery, which never sees the contacts.
+    candidate_location: str | None = None
+    candidate_education: list[str] = field(default_factory=list)
     extra_instructions: str | None = None
     skill_count: int | None = None
     allow_real_company_names: bool = False
@@ -172,8 +195,11 @@ class ResumePipeline:
         cache_ttl: CacheTTL = "1h",
         research_dossiers: bool = False,
         system_prompt: str | None = None,
+        search_provider: LLMProviderPort | None = None,
     ) -> None:
         self.provider = provider
+        # Every stage whose job is web search runs here: the low-cost tier.
+        self.search = search_provider or provider
         self.cache_ttl = cache_ttl
         self._system = [SystemBlock(system_prompt or frozen_system_prompt(), cache=cache_ttl)]
         self.calls: list[dict] = []
@@ -189,26 +215,29 @@ class ResumePipeline:
         # Without it the DOSSIER_PROVENANCE rule is unsatisfiable, so the two
         # are wired to the same switch.
         self.research_enabled = bool(
-            research_dossiers and getattr(provider, "caps", {}).get("server_web_search")
+            research_dossiers and getattr(self.search, "caps", {}).get("server_web_search")
         )
-        # Sent on every turn of a tailoring, editing or import conversation.
-        # A generation never sends it: its searches run as a research stage of
-        # their own, one call per employer, all at once.
-        self.tools: list[dict] = self._search_tools(max_uses=24)
+        # Sent on every turn of a tailoring, editing or import conversation,
+        # where the writing model searches as it writes. A generation never
+        # sends it: its searches run as research stages on the search model.
+        self.tools: list[dict] = (
+            web_search_tools(provider, max_uses=24) if research_dossiers else []
+        )
 
     # -- public entry points ----------------------------------------------
 
     async def generate(self, spec: PipelineInput) -> AsyncIterator[LLMEvent]:
         """A new resume.
 
-        Built from the candidate's own history, it runs in stages: the
-        posting's criteria, the scenario built on them, research on the
-        employers and education the history names - all at once - and the
-        compile. A constructed scenario reads the posting itself; with research
-        on, the employers it chose are searched between the scenario and the
-        draft.
+        **Grounded** (from real history): criteria → scenario → research →
+        compile, all sharing one conversation for cache efficiency.
+
+        **Constructed** (discovered employers): analyse → research → compile,
+        each its own session. The analyse and research stages run on the search
+        provider (Haiku 5.5 or GPT-6 Luna) with web search; the compile runs on
+        the heavy provider. Grounded research runs on the search provider too.
         """
-        stream = self._constructed(spec) if spec.mode == "constructed" else self._staged(spec)
+        stream = self._discovered(spec) if spec.mode == "constructed" else self._staged(spec)
         async for event in stream:
             yield event
 
@@ -299,61 +328,123 @@ class ResumePipeline:
         ):
             yield event
 
-    async def _constructed(self, spec: PipelineInput) -> AsyncIterator[LLMEvent]:
-        today = spec.today or app_today()
-        messages: list[dict[str, Any]] = []
+    async def _discovered(self, spec: PipelineInput) -> AsyncIterator[LLMEvent]:
+        """Constructed resume from discovered employers.
 
-        yield LLMEvent("phase", {"phase": "scenario", "label": "Building career scenario", "percent": 5})
-        messages.append(
+        Three fully separate sessions:
+        1. Analyse the JD and hiring company (search model + web search).
+        2. Discover real employers and education (search model, parallel).
+        3. Compile the resume (heavy model, fresh session).
+
+        The profile says who the candidate is: where they live places the
+        search, and education they state is theirs, so none is looked for.
+        """
+        today = spec.today or app_today()
+        location = spec.candidate_location or spec.base_country
+        own_education = "; ".join(spec.candidate_education)
+        search = self.search
+
+        # -- stage 1: analyse ------------------------------------------------
+        yield LLMEvent("phase", {"phase": "analyze", "label": "Analysing the job", "percent": 5})
+        analysis = await self._analyze(
+            job_description=spec.job_description,
+            target_title=spec.target_title,
+            today=today,
+            location=location,
+            provider=search,
+        )
+        if analysis and analysis["input_problem"].strip():
+            raise _declined(analysis["input_problem"])
+
+        # -- stage 2: discover employers + education (parallel) ---------------
+        label = "Discovering employers" if own_education else "Discovering employers & education"
+        yield LLMEvent("phase", {"phase": "research", "label": label, "percent": 20})
+        found_employers, education = await asyncio.gather(
+            self._discover_employers(
+                analysis=analysis,
+                target_title=spec.target_title,
+                today=today,
+                location=location,
+                provider=search,
+            ),
+            self._discover_education(
+                stated=own_education,
+                analysis=analysis,
+                target_title=spec.target_title,
+                today=today,
+                location=location,
+                provider=search,
+            ),
+        )
+        employers = found_employers or []
+
+        # Build the ledger from analysis + research so validation and the ATS
+        # report work without change.
+        ledger = _build_ledger(
+            analysis, employers, own_education or (education or {}).get("university", "")
+        )
+
+        # -- stage 3: compile (heavy, fresh session) --------------------------
+        yield LLMEvent("phase", {"phase": "draft", "label": "Writing the resume", "percent": 45})
+        messages: list[dict[str, Any]] = [
             {
                 "role": "user",
-                "content": scenario_turn(
-                    mode=spec.mode,
-                    today=today.isoformat(),
-                    base_country=spec.base_country,
-                    target_title=spec.target_title,
+                "content": compile_discovered_turn(
                     job_description=spec.job_description,
+                    analysis=analysis or shape(JOB_ANALYSIS, {}),
+                    employers=employers,
+                    education=education,
+                    target_title=spec.target_title,
+                    today=today.isoformat(),
+                    location=location,
                     candidate_profile=spec.candidate_profile,
                     extra_instructions=spec.extra_instructions,
-                    allow_real_company_names=spec.allow_real_company_names,
-                    research_enabled=self.research_enabled,
                     skill_count=spec.skill_count,
                 ),
             }
-        )
-        # No tool on any turn of this conversation either: the employers it
-        # chooses are searched afterwards, each in its own call, all at once.
-        ledger_resp = await self._call(
-            "scenario", messages,
-            output_schema=SCENARIO_LEDGER, max_tokens=SCENARIO_MAX_TOKENS, tools=[],
-        )
-        ledger = _coerce(SCENARIO_LEDGER, ledger_resp)
-        if ledger and ledger["input_problem"].strip():
-            raise _declined(ledger["input_problem"])
-        messages.append({"role": "assistant", "content": ledger_resp.text})
-
-        research: dict = {}
-        employers = researchable_employers(ledger) if ledger and self.research_enabled else []
-        if employers:
-            yield LLMEvent("phase", {"phase": "research", "label": "Researching employers", "percent": 30})
-            found = await self._research_employers(
-                employers, ats_report.must_keywords(ledger), today
-            )
-            if found:
-                research["employers"] = found
-                # The sources land in the ledger, where DOSSIER_PROVENANCE reads them.
-                ledger = sourced(ledger, found)
-
-        yield LLMEvent("phase", {"phase": "draft", "label": "Drafting the resume", "percent": 45})
-        messages.append({"role": "user", "content": draft_turn(employers=research.get("employers"))})
+        ]
         resume, content_markdown, findings = await self._draft_and_repair(
             messages, spec, ledger, today, percent=45, tools=[], effort=COMPILE_EFFORT
         )
-        async for event in self._finish(
-            messages, spec, today, resume, content_markdown, findings, ledger,
-            tools=[], research=research,
-        ):
-            yield event
+
+        # -- validate ---------------------------------------------------------
+        yield LLMEvent("phase", {"phase": "validate", "label": "Checking hard rules", "percent": 80})
+        yield LLMEvent(
+            "usage",
+            {"findings": [f.as_dict() for f in findings]},
+        )
+
+        report = ats_report.build(
+            resume,
+            ledger,
+            target_title=spec.target_title,
+            today=today,
+            findings_count=len(findings),
+        )
+
+        research: dict = {}
+        if employers:
+            research["employers"] = employers
+        if education:
+            research["education"] = education
+
+        yield LLMEvent(
+            "done",
+            {
+                "result": GenerationResult(
+                    content_markdown=content_markdown,
+                    content_text=render_plain_text(resume),
+                    resume=resume,
+                    ledger=ledger,
+                    report=report,
+                    findings=findings,
+                    usage=self._totals(),
+                    calls=self.calls,
+                    criteria=None,
+                    research=research,
+                )
+            },
+        )
 
     async def _finish(
         self,
@@ -369,20 +460,12 @@ class ResumePipeline:
         criteria: dict | None = None,
         research: dict | None = None,
     ) -> AsyncIterator[LLMEvent]:
-        """The checked resume, its interview prep and its report."""
+        """The checked resume and its report. Interview prep runs on demand."""
         yield LLMEvent("phase", {"phase": "validate", "label": "Checking hard rules", "percent": 80})
         yield LLMEvent(
             "usage",
             {"findings": [f.as_dict() for f in findings]},
         )
-
-        yield LLMEvent("phase", {"phase": "flags", "label": "Writing interview prep", "percent": 90})
-        messages.append({"role": "user", "content": FLAGS_TURN})
-        flags_resp = await self._call(
-            "flags", messages, output_schema=FLAGS_REPORT,
-            max_tokens=FLAGS_MAX_TOKENS, effort="low", tools=tools,
-        )
-        flags = _coerce(FLAGS_REPORT, flags_resp)
 
         report = ats_report.build(
             resume,
@@ -400,7 +483,6 @@ class ResumePipeline:
                     content_text=render_plain_text(resume),
                     resume=resume,
                     ledger=ledger,
-                    flags=flags,
                     report=report,
                     findings=findings,
                     usage=self._totals(),
@@ -549,7 +631,8 @@ class ResumePipeline:
                 max_tokens=RESEARCH_MAX_TOKENS,
                 effort="medium",
                 system=[SystemBlock(COMPANY_RESEARCH_SYSTEM, cache=self.cache_ttl)],
-                tools=self._search_tools(),
+                tools=self._research_tools(),
+                provider=self.search,
             )
         except LLMError as exc:
             log.warning("research on %s skipped: %s", employer["employer"], exc)
@@ -588,35 +671,144 @@ class ResumePipeline:
                 max_tokens=RESEARCH_MAX_TOKENS,
                 effort="medium",
                 system=[SystemBlock(EDUCATION_RESEARCH_SYSTEM, cache=self.cache_ttl)],
-                tools=self._search_tools(),
+                tools=self._research_tools(),
+                provider=self.search,
             )
         except LLMError as exc:
             log.warning("education research skipped: %s", exc)
             return None
         return stated_education(_coerce(EDUCATION_RECORD, resp), history)
 
-    def _search_tools(self, max_uses: int = SEARCHES_PER_ITEM) -> list[dict]:
-        """The web search tool, called by the model itself and nowhere else.
+    # -- discovery stages (separate sessions on the search provider) ----------
 
-        Left to its default, web_search_20260209 also runs from a code sandbox
-        (dynamic filtering). Measured on research turns: the model's search
-        script crashed on the result's shape, every retry re-ran the search,
-        and the three-search budget ran out before it read a single result -
-        so every dossier came back without a source, and DOSSIER_PROVENANCE
-        held the resume back. Called directly, each result lands in the turn
-        with its URL, and those URLs are what a dossier's sources are.
-        """
+    async def _analyze(
+        self,
+        *,
+        job_description: str | None,
+        target_title: str,
+        today: date,
+        location: str,
+        provider: LLMProviderPort,
+    ) -> dict | None:
+        """Stage 1 (discovered): read the JD and research the hiring company."""
+        tools = web_search_tools(provider, max_uses=ANALYZE_MAX_SEARCHES)
+        resp = await self._call(
+            "analyze",
+            [
+                {
+                    "role": "user",
+                    "content": analyze_turn(
+                        job_description=job_description,
+                        target_title=target_title,
+                        today=today.isoformat(),
+                        location=location,
+                    ),
+                }
+            ],
+            output_schema=JOB_ANALYSIS,
+            max_tokens=ANALYZE_MAX_TOKENS,
+            effort="medium",
+            system=[SystemBlock(ANALYZE_SYSTEM, cache=self.cache_ttl)],
+            tools=tools,
+            provider=provider,
+        )
+        return _coerce(JOB_ANALYSIS, resp)
+
+    async def _discover_employers(
+        self,
+        *,
+        analysis: dict | None,
+        target_title: str,
+        today: date,
+        location: str,
+        provider: LLMProviderPort,
+    ) -> list[dict] | None:
+        """Stage 2a (discovered): find three real companies via web search."""
+        if analysis is None:
+            return None
+        tools = web_search_tools(
+            provider, max_uses=DISCOVER_EMPLOYER_MAX_SEARCHES
+        )
+        try:
+            resp = await self._call(
+                "discover_employers",
+                [
+                    {
+                        "role": "user",
+                        "content": discover_employers_turn(
+                            analysis=analysis,
+                            target_title=target_title,
+                            today=today.isoformat(),
+                            location=location,
+                        ),
+                    }
+                ],
+                output_schema=DISCOVERED_EMPLOYERS,
+                max_tokens=RESEARCH_MAX_TOKENS,
+                effort="medium",
+                system=[
+                    SystemBlock(DISCOVER_EMPLOYERS_SYSTEM, cache=self.cache_ttl)
+                ],
+                tools=tools,
+                provider=provider,
+            )
+        except LLMError as exc:
+            log.warning("employer discovery failed: %s", exc)
+            return None
+        result = _coerce(DISCOVERED_EMPLOYERS, resp)
+        return result["employers"] if result and result["employers"] else None
+
+    async def _discover_education(
+        self,
+        *,
+        stated: str,
+        analysis: dict | None,
+        target_title: str,
+        today: date,
+        location: str,
+        provider: LLMProviderPort,
+    ) -> dict | None:
+        """Stage 2b (discovered): find a suitable university via web search,
+        unless the candidate states their own."""
+        if stated:
+            return None
+        tools = web_search_tools(
+            provider, max_uses=DISCOVER_EDUCATION_MAX_SEARCHES
+        )
+        try:
+            resp = await self._call(
+                "discover_education",
+                [
+                    {
+                        "role": "user",
+                        "content": discover_education_turn(
+                            target_title=target_title,
+                            today=today.isoformat(),
+                            location=location,
+                            analysis=analysis,
+                        ),
+                    }
+                ],
+                output_schema=DISCOVERED_EDUCATION,
+                max_tokens=RESEARCH_MAX_TOKENS,
+                effort="medium",
+                system=[
+                    SystemBlock(DISCOVER_EDUCATION_SYSTEM, cache=self.cache_ttl)
+                ],
+                tools=tools,
+                provider=provider,
+            )
+        except LLMError as exc:
+            log.warning("education discovery failed: %s", exc)
+            return None
+        return _coerce(DISCOVERED_EDUCATION, resp)
+
+    def _research_tools(self) -> list[dict]:
+        """Web search for one research item, on the search model, when the
+        user has dossier research on."""
         if not self.research_enabled:
             return []
-        tool_type = self.provider.caps.get("web_search_tool_type", "web_search_20260209")
-        return [
-            {
-                "type": tool_type,
-                "name": "web_search",
-                "max_uses": max_uses,
-                "allowed_callers": ["direct"],
-            }
-        ]
+        return web_search_tools(self.search, max_uses=SEARCHES_PER_ITEM)
 
     async def apply_instructions(
         self, *, base_resume_md: str, instructions: str, spec: PipelineInput
@@ -960,12 +1152,18 @@ class ResumePipeline:
         effort: str = "high",
         system: list[SystemBlock] | None = None,
         tools: list[dict] | None = None,
+        provider: LLMProviderPort | None = None,
     ) -> LLMResponse:
         """One model call. ``system`` and ``tools`` default to the generator
-        conversation's; a stage with a prompt of its own passes both."""
+        conversation's; a stage with a prompt of its own passes both.
+        ``provider`` overrides ``self.provider`` for one call (the discovered
+        flow uses it to route search stages to the search model)."""
         system = system or self._system
         tools = self.tools if tools is None else tools
-        resp = await self._call_once(purpose, messages, output_schema, max_tokens, effort, system, tools)
+        resp = await self._call_once(
+            purpose, messages, output_schema, max_tokens, effort, system, tools,
+            provider=provider,
+        )
 
         # A truncated reply is not a partial answer, it is a broken one: the
         # JSON stops mid-token and the markdown stops mid-section. Repairing it
@@ -980,7 +1178,8 @@ class ResumePipeline:
                 )
             self.calls[-1]["truncated"] = True
             resp = await self._call_once(
-                purpose, messages, output_schema, retry_tokens, effort, system, tools
+                purpose, messages, output_schema, retry_tokens, effort, system,
+                tools, provider=provider,
             )
             if resp.stop_reason == "max_tokens":
                 raise LLMError(
@@ -999,7 +1198,10 @@ class ResumePipeline:
         effort: str,
         system: list[SystemBlock],
         tools: list[dict],
+        *,
+        provider: LLMProviderPort | None = None,
     ) -> LLMResponse:
+        actual_provider = provider or self.provider
         request = LLMRequest(
             purpose=purpose,
             system=system,
@@ -1011,9 +1213,9 @@ class ResumePipeline:
             tool_choice={"type": "auto"} if tools else None,
         )
         resp = (
-            await self._stream_call(request)
+            await self._stream_call(request, provider=actual_provider)
             if self.on_event is not None
-            else await self.provider.complete(request)
+            else await actual_provider.complete(request)
         )
         self.calls.append(
             {
@@ -1027,9 +1229,11 @@ class ResumePipeline:
         )
         return resp
 
-    async def _stream_call(self, request: LLMRequest) -> LLMResponse:
+    async def _stream_call(
+        self, request: LLMRequest, *, provider: LLMProviderPort | None = None,
+    ) -> LLMResponse:
         """Run a turn with streaming, reporting reasoning as it arrives."""
-        return await streamed_turn(self.provider, request, self._report)
+        return await streamed_turn(provider or self.provider, request, self._report)
 
     async def _report(self, event: LLMEvent) -> None:
         async with self._report_lock:
@@ -1152,6 +1356,57 @@ def _jd_keywords(ledger: dict | None) -> dict[str, list[str]]:
 
 def _failure_key(finding: Finding) -> str:
     return f"{finding.rule_id}: {finding.message}"
+
+
+def _build_ledger(
+    analysis: dict | None, employers: list[dict], education: str
+) -> dict:
+    """Construct a minimal SCENARIO_LEDGER from discovered data.
+
+    Validation and the ATS report read the ledger for keyword_plan, dossiers
+    and required_years. This builds one from the analysis and research so both
+    work unchanged.
+    """
+    dossiers = [
+        {
+            "employer": emp.get("employer", ""),
+            "founded": str(emp.get("founded", "")),
+            "status": "operating" if emp.get("still_active") else "unknown",
+            "office": emp.get("location", ""),
+            "headcount_at_hire": emp.get("headcount", ""),
+            "sector": emp.get("industry", ""),
+            "ladder": "",
+            "public_title": "",
+            "culture": emp.get("engineering_culture", ""),
+            "employment_start": "",
+            "employment_end": "",
+            "work_mode": "",
+            "checks": "",
+            "reason_for_leaving": "",
+            "sources": emp.get("sources", []),
+            "verification": (
+                "verified_external" if emp.get("sources") else "unverified"
+            ),
+        }
+        for emp in employers
+    ]
+    return shape(
+        SCENARIO_LEDGER,
+        {
+            "mode": "constructed",
+            "input_problem": "",
+            "education": education,
+            "total_years": 0,
+            "job_required_years": (
+                analysis.get("required_years", 0) if analysis else 0
+            ),
+            "dossiers": dossiers,
+            "keyword_plan": (
+                analysis.get("keyword_plan", []) if analysis else []
+            ),
+            "gate": [],
+        },
+    )
 
 
 def _claimed_yoe(resume: Resume, ledger: dict | None) -> int | None:

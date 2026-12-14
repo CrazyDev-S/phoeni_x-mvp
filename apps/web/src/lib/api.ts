@@ -8,10 +8,13 @@
  * callers share it rather than each firing their own.
  */
 import { createApi, toApiError, type TokenStore } from "@phoenix/api-types";
+import { toast } from "sonner";
 
+import { isDesktop, revealFile, saveToDownloads } from "@/lib/desktop";
 import { styleFields } from "@/lib/resume-style";
+import { serverAddress } from "@/lib/server-address";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+export const API_URL = serverAddress();
 
 const ACCESS_KEY = "ra.access";
 const REFRESH_KEY = "ra.refresh";
@@ -158,10 +161,21 @@ async function downloadExport(
   if (!res.ok) throw toApiError(res.status, await res.json().catch(() => null));
 
   const blob = await res.blob();
+  const name = filenameFrom(res.headers.get("content-disposition")) ?? fallbackName;
+  if (isDesktop()) {
+    // An app window has no downloads bar, so say where the file went.
+    const path = await saveToDownloads(blob, name);
+    toast.success("Saved to Downloads", {
+      description: path.split(/[\\/]/).pop(),
+      action: { label: "Show file", onClick: () => void revealFile(path) },
+    });
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = filenameFrom(res.headers.get("content-disposition")) ?? fallbackName;
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -8,6 +8,10 @@ from functools import lru_cache
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Where the desktop app's pages live: Windows, then macOS and Linux. No website
+# can claim these, and an installed app cannot be told to send another origin.
+DESKTOP_ORIGINS = ("http://tauri.localhost", "tauri://localhost")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -62,6 +66,7 @@ class Settings(BaseSettings):
     @property
     def allowed_origins(self) -> list[str]:
         origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        origins.extend(DESKTOP_ORIGINS)
         for ext_id in (e.strip() for e in self.extension_ids.split(",")):
             if ext_id:
                 origins.append(f"chrome-extension://{ext_id}")

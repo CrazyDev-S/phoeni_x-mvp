@@ -149,6 +149,21 @@ ANTHROPIC_MODELS = [
     ),
     ModelSpec(
         provider=LLMProvider.ANTHROPIC,
+        model_id="claude-haiku-5-5",
+        display_name="Claude Haiku 5.5",
+        tier="fast",
+        context_window=200_000,
+        max_output_tokens=64_000,
+        min_cacheable_prefix_tokens=1024,
+        price_in_usd_micros=int(0.8 * M),
+        price_out_usd_micros=4 * M,
+        price_cache_read_usd_micros=int(0.08 * M),
+        price_cache_write_5m_usd_micros=1 * M,
+        price_cache_write_1h_usd_micros=int(1.6 * M),
+        caps=_anthropic_caps(effort=True, adaptive_thinking=True),
+    ),
+    ModelSpec(
+        provider=LLMProvider.ANTHROPIC,
         model_id="claude-haiku-4-5",
         display_name="Claude Haiku 4.5",
         tier="fast",
@@ -190,6 +205,34 @@ OPENAI_MODELS = [
             "adaptive_thinking": False,
             "thinking_budget_tokens": False,
             "server_web_search": False,
+            "mid_conversation_system": False,
+            "server_fallbacks": False,
+            "streaming": True,
+        },
+    ),
+    ModelSpec(
+        provider=LLMProvider.OPENAI,
+        model_id="gpt-6-luna",
+        display_name="GPT-6 Luna",
+        tier="fast",
+        context_window=1_050_000,
+        max_output_tokens=128_000,
+        min_cacheable_prefix_tokens=1024,
+        # From OpenAI's model page. Prompts over 272K input tokens bill at 2x
+        # input and 1.5x output; no search call comes near that.
+        price_in_usd_micros=int(0.1 * M),
+        price_out_usd_micros=int(0.5 * M),
+        price_cache_read_usd_micros=int(0.01 * M),
+        caps={
+            "explicit_cache_breakpoints": False,
+            "native_json_schema": True,
+            "strict_tools": True,
+            "temperature": False,
+            "effort": True,
+            "adaptive_thinking": False,
+            "thinking_budget_tokens": False,
+            "server_web_search": True,
+            "web_search_tool_type": "web_search",
             "mid_conversation_system": False,
             "server_fallbacks": False,
             "streaming": True,
@@ -256,16 +299,20 @@ OPENAI_MODELS = [
 ALL_MODELS = ANTHROPIC_MODELS + OPENAI_MODELS
 BY_ID = {(m.provider, m.model_id): m for m in ALL_MODELS}
 
+# ``search`` runs every call whose job is web search, on the provider's
+# low-cost model. It has no Settings field: it is always this model.
 DEFAULT_TIERS = {
     LLMProvider.ANTHROPIC: {
         "heavy": "claude-sonnet-5-5",
         "mid": "claude-sonnet-5-5",
         "fast": "claude-sonnet-5-5",
+        "search": "claude-haiku-5-5",
     },
     LLMProvider.OPENAI: {
         "heavy": "gpt-6.1-sol",
         "mid": "gpt-6.1-sol",
         "fast": "gpt-6.1-sol",
+        "search": "gpt-6-luna",
     },
 }
 

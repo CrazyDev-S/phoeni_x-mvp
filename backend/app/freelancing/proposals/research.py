@@ -12,14 +12,14 @@ read too.
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import re
-import socket
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx
 from bs4 import BeautifulSoup
+
+from app.core.net import refused
 
 LINK = re.compile(r"https?://[^\s<>\"'`)\]]+", re.IGNORECASE)
 MAX_PAGES = 3
@@ -86,7 +86,7 @@ async def _read(client: httpx.AsyncClient, url: str) -> Page:
     target = url
     try:
         for _ in range(MAX_REDIRECTS + 1):
-            problem = await _refused(target)
+            problem = await refused(target)
             if problem:
                 return Page(url=url, problem=problem)
             async with client.stream("GET", target) as response:
@@ -107,24 +107,6 @@ async def _read(client: httpx.AsyncClient, url: str) -> Page:
         return Page(url=url, problem="too many redirects")
     except httpx.HTTPError as exc:
         return Page(url=url, problem=f"could not be reached ({type(exc).__name__})")
-
-
-async def _refused(url: str) -> str:
-    """Why this URL may not be fetched, or empty when it may."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        return "not an http(s) link"
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(
-            parts.hostname, parts.port or (443 if parts.scheme == "https" else 80), type=socket.SOCK_STREAM
-        )
-    except socket.gaierror:
-        return "the host does not resolve"
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if not address.is_global or address.is_multicast:
-            return "a private or local address"
-    return ""
 
 
 def _page(url: str, body: bytes, encoding: str, *, plain: bool) -> Page:

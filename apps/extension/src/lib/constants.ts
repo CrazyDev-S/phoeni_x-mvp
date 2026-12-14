@@ -16,5 +16,8 @@ export const UPWORK_CONTENT_SCRIPT = "content-scripts/upwork.js";
 // Relays the portal's "refresh Upwork now"; registered at runtime for the portal URL.
 export const PORTAL_BRIDGE_SCRIPT = "content-scripts/portal-bridge.js";
 
+// Outreach: the tab its emails are written and sent in, reused while the outbox runs.
+export const OUTREACH_TAB_KEY = "outreachTab";
+
 export const DEFAULT_API_BASE = "http://127.0.0.1:8000";
 export const DEFAULT_PORTAL_URL = "http://127.0.0.1:3000";

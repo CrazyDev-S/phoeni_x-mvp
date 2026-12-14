@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { request } from "@/lib/api";
 import { describeEngine, PROPOSAL_STATUS_LABEL, timeAgo, type JobDetail, type Proposal } from "@/lib/freelancing";
+import { proposalPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 function money(value: number | null | undefined): string {
@@ -104,10 +105,10 @@ function JobProposals({ jobId, onDraft }: { jobId: string; onDraft: () => void }
         <Table>
           <TableBody>
             {items.map((p) => (
-              <TableRow key={p.id} className="cursor-pointer" onClick={() => router.push(`/freelancing/proposals/${p.id}`)}>
+              <TableRow key={p.id} className="cursor-pointer" onClick={() => router.push(proposalPath(p.id))}>
                 <TableCell className="w-full max-w-0">
                   <Link
-                    href={`/freelancing/proposals/${p.id}`}
+                    href={proposalPath(p.id)}
                     onClick={(e) => e.stopPropagation()}
                     className="block truncate font-medium hover:underline"
                   >

@@ -1,28 +1,32 @@
-import { Check, ChevronDown, Copy, ExternalLink, FolderSearch, Globe, LoaderCircle, RotateCw, Smartphone } from "lucide-react";
+import { Check, ChevronDown, ExternalLink, FolderSearch, Globe, LoaderCircle, RotateCw, Smartphone } from "lucide-react";
 import { useState } from "react";
 
 import { usePicks, where, type PortfolioLink } from "@/lib/portfolio";
 import type { WatchState } from "@/lib/upwork-watch";
 
+import { CopyButton } from "./Copy";
 import { ago } from "./time";
 
 /**
  * The posting's related portfolio, on the watch card: one row until opened,
  * then live products like the client's to open, copy into the proposal form,
- * or pick for the PhoeniX panel's next draft to cite. The list is the shared
- * posting's, so a teammate's search shows here too, running and found.
+ * or pick for the writer below to cite in its next draft. The list is the
+ * shared posting's, so a teammate's search shows here too, running and found.
  */
 export function Portfolio({
   state,
   now,
+  open,
+  onOpen,
   onFind,
 }: {
   state: WatchState;
   now: number;
+  open: boolean;
+  onOpen: (open: boolean) => void;
   onFind: () => Promise<void>;
 }) {
   const [picked, setPicked] = usePicks(state.job_id);
-  const [open, setOpen] = useState(false);
   const [starting, setStarting] = useState(false);
   const { portfolio, portfolio_search: search } = state;
   const links = portfolio?.links ?? [];
@@ -34,7 +38,7 @@ export function Portfolio({
   const toggle = (link: PortfolioLink) => setPicked(links.filter((l) => (l.url === link.url ? !isPicked(l) : isPicked(l))));
 
   const find = async () => {
-    setOpen(true);
+    onOpen(true);
     // A new list may not hold the links picked from the old one.
     setPicked([]);
     setStarting(true);
@@ -46,21 +50,22 @@ export function Portfolio({
   };
 
   return (
-    <div className="pf">
+    <div className="tool">
       <button
         type="button"
-        className="pf-row"
+        className="row"
         data-running={running}
+        data-quiet={links.length > 0}
         aria-expanded={links.length ? open : undefined}
         disabled={!links.length && running}
-        onClick={() => (links.length ? setOpen(!open) : void find())}
+        onClick={() => (links.length ? onOpen(!open) : void find())}
         title={links.length ? (open ? "Hide the links" : "Show the links") : "Find live products like this job"}
       >
         {running ? <LoaderCircle className="spin teal" /> : <FolderSearch className="teal" />}
-        <span className="pf-title">
+        <span className="row-title">
           {running ? (searcher ? `${searcher} is searching` : "Searching the web") : "Related portfolio"}
         </span>
-        <span className="pf-meta">
+        <span className="row-meta">
           {running
             ? elapsed(search ? Date.parse(search.started_at) : now, now)
             : links.length
@@ -70,17 +75,17 @@ export function Portfolio({
                 : "Find"}
         </span>
         {picked.length > 0 && (
-          <span key={picked.length} className="pf-badge" title={`${picked.length} picked for your next draft`}>
+          <span key={picked.length} className="row-badge" title={`${picked.length} picked for your next draft`}>
             {picked.length}
           </span>
         )}
-        {links.length > 0 && <ChevronDown className="pf-chev" data-open={open} />}
+        {links.length > 0 && <ChevronDown className="row-chev" data-open={open} />}
       </button>
 
-      {error && <p className="pf-error">{error}</p>}
+      {error && <p className="row-error">{error}</p>}
 
       {open && links.length > 0 && (
-        <div className="pf-panel">
+        <div className="fold">
           {portfolio?.match && (
             <p className="pf-match" title={portfolio.match}>
               {portfolio.match}
@@ -91,12 +96,12 @@ export function Portfolio({
               <Item key={link.url} link={link} index={index} on={isPicked(link)} onToggle={() => toggle(link)} />
             ))}
           </ol>
-          <div className="pf-tools">
-            <span className="pf-note">
+          <div className="fold-foot">
+            <span className="fold-note">
               {picked.length ? (
                 <>
                   {picked.length} picked for your next draft ·{" "}
-                  <button type="button" className="pf-link" onClick={() => setPicked([])}>
+                  <button type="button" className="link" onClick={() => setPicked([])}>
                     Clear
                   </button>
                 </>
@@ -157,24 +162,6 @@ function Item({
         </a>
       </span>
     </li>
-  );
-}
-
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      // The page lost focus; the next click copies.
-    }
-  };
-  return (
-    <button type="button" className="icon" data-done={copied} onClick={() => void copy()} aria-label={label} title={label}>
-      {copied ? <Check /> : <Copy />}
-    </button>
   );
 }
 

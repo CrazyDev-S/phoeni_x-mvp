@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Chip, ChipRow } from "@/components/ui/chip";
 import { buttonVariants } from "@/components/ui/button";
 import { request } from "@/lib/api";
+import { resumePath, tailoredPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 interface Page<T> {
@@ -155,7 +156,7 @@ export default function ResumesPage() {
       status: r.status,
       createdAt: r.created_at,
       coverage: null,
-      href: `/remote/resumes/${r.id}`,
+      href: resumePath(r.id),
       linkedJobs: r.linked_jobs,
     }));
 
@@ -172,7 +173,7 @@ export default function ResumesPage() {
         status: t.status,
         createdAt: t.created_at,
         coverage: t.must_have_coverage_percent,
-        href: `/remote/resumes/tailored/${t.id}`,
+        href: tailoredPath(t.id),
         linkedJobs: t.linked_jobs,
       }),
     );

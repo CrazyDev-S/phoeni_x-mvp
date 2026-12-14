@@ -40,7 +40,7 @@ from app.remote.orchestration.resume_pipeline import (
     PipelineInput,
     ResumePipeline,
 )
-from app.remote.resume.parser import ResumeMarkdownError
+from app.remote.resume.parser import ResumeMarkdownError, parse
 from app.remote.services.links import (
     link_application_posting,
     link_posting_applications,
@@ -177,6 +177,12 @@ async def _process(session, generation: Generation) -> None:
 
         await run_portfolio_generation(session, generation)
         return
+    if generation.kind is GenerationKind.OUTREACH:
+        # Remote outreach: one contact's company, fitted resume and email.
+        from app.remote.outreach.prepare import run_outreach_generation
+
+        await run_outreach_generation(session, generation)
+        return
 
     settings = await session.get(UserSettings, generation.user_id)
     tier = "fast" if generation.kind is GenerationKind.JD_PARSE else "heavy"
@@ -191,6 +197,8 @@ async def _process(session, generation: Generation) -> None:
         base_country=(settings.base_country if settings else "Thailand"),
         job_description=payload.get("job_description"),
         candidate_profile=payload.get("candidate_profile"),
+        candidate_location=payload.get("candidate_location"),
+        candidate_education=payload.get("candidate_education") or [],
         extra_instructions=payload.get("extra_instructions"),
         skill_count=payload.get("skill_count"),
         allow_real_company_names=bool(settings and settings.allow_real_company_names),
@@ -200,6 +208,10 @@ async def _process(session, generation: Generation) -> None:
         imported=generation.kind is GenerationKind.RESUME_IMPORT,
     )
 
+    # Web-search stages (analyse, discover, research) run on the provider's
+    # low-cost search model: Haiku 5.5 or GPT-6 Luna.
+    search_provider = await get_provider(session, generation.user_id, "search")
+
     pipeline = ResumePipeline(
         provider,
         research_dossiers=spec.research_dossiers,
@@ -207,6 +219,7 @@ async def _process(session, generation: Generation) -> None:
             GenerationKind.RESUME_IMPORT: IMPORT_SYSTEM,
             GenerationKind.RESUME_PREP: PREP_SYSTEM,
         }.get(generation.kind),
+        search_provider=search_provider,
     )
     # Lets a long turn report progress while it is still running.
     pipeline.on_event = lambda event: emit_now(generation.id, event.type, event.data)
@@ -236,6 +249,9 @@ async def _process(session, generation: Generation) -> None:
             # candidate's profile - the same path as generating from a job.
             spec.job_description = payload.get("job_description", "")
             spec.candidate_profile = base.content_markdown if base else payload["base_resume_md"]
+            existing = parse(spec.candidate_profile)
+            spec.candidate_location = existing.header.location
+            spec.candidate_education = [f"{e.degree}, {e.institution}" for e in existing.education]
             spec.mode = str(base.mode) if base else "grounded"
             spec.extra_instructions = FULL_UPGRADE_INSTRUCTIONS
             stream = pipeline.generate(spec)

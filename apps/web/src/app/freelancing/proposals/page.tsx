@@ -26,6 +26,7 @@ import {
   type Proposal,
   type ProposalStatus,
 } from "@/lib/freelancing";
+import { proposalPath } from "@/lib/routes";
 
 const FILTERS: ("all" | ProposalStatus)[] = ["all", "draft", "ready", "submitted", "archived"];
 
@@ -178,7 +179,7 @@ function ProposalsList() {
                 <TableRow
                   key={p.id}
                   className={p.status === "archived" ? "opacity-70" : undefined}
-                  onClick={() => router.push(`/freelancing/proposals/${p.id}`)}
+                  onClick={() => router.push(proposalPath(p.id))}
                   style={{ cursor: "pointer" }}
                 >
                   <TableCell className="w-full max-w-0">
@@ -187,7 +188,7 @@ function ProposalsList() {
                         <Mail className="text-muted-foreground size-3.5 shrink-0" aria-label="Email" />
                       )}
                       <Link
-                        href={`/freelancing/proposals/${p.id}`}
+                        href={proposalPath(p.id)}
                         onClick={(e) => e.stopPropagation()}
                         className="min-w-0 shrink-[3] truncate font-medium hover:underline"
                       >

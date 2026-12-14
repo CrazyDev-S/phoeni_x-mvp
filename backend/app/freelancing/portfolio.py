@@ -27,12 +27,13 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.net import refused
 from app.core.timezone import utc_now
 from app.freelancing.profile_import import _json_object as json_object
-from app.freelancing.proposals.research import _refused as refused
 from app.llm.factory import get_provider
 from app.llm.provider import LLMError, LLMProviderPort, LLMRequest, LLMResponse, SystemBlock
 from app.llm.schemas import array, obj, one_of, shape, text
+from app.llm.search import web_search_tools
 from app.models.enums import GenerationKind, GenerationStatus, LLMProvider
 from app.models.freelancing import FreelanceJob
 from app.models.generation import Generation
@@ -160,7 +161,8 @@ async def run_portfolio_generation(session: AsyncSession, generation: Generation
     job = await session.get(FreelanceJob, uuid.UUID(generation.input["job_id"]))
     if job is None:
         raise LLMError("JOB_NOT_FOUND", "This posting is no longer in the shared list.")
-    provider = await get_provider(session, generation.user_id, "heavy")
+    # A web search job: the provider's low-cost search model.
+    provider = await get_provider(session, generation.user_id, "search")
     settings = await session.get(UserSettings, generation.user_id)
     generation.provider = settings.default_provider if settings else LLMProvider.ANTHROPIC
     generation.model = getattr(provider, "model", None)
@@ -200,7 +202,7 @@ def _request(provider: LLMProviderPort, job: FreelanceJob) -> LLMRequest:
         system=[SystemBlock(CONTRACT)],
         messages=[{"role": "user", "content": PROMPT.read_text(encoding="utf-8").replace(SLOT, posting(job))}],
         output_schema=ANSWER,
-        tools=_search(provider),
+        tools=web_search_tools(provider, max_uses=SEARCHES),
         max_output_tokens=16_000,
         effort="medium",
         timeout_s=300.0,
@@ -263,19 +265,6 @@ async def _indexed_load(index: int, client: httpx.AsyncClient, url: str) -> tupl
     return index, await _loads(client, url)
 
 
-def _search(provider: LLMProviderPort) -> list[dict]:
-    """The web search tool, where the model has it; called directly, so each URL lands in the turn."""
-    caps = getattr(provider, "caps", {})
-    if not caps.get("server_web_search"):
-        return []
-    return [
-        {
-            "type": caps.get("web_search_tool_type", "web_search_20260209"),
-            "name": "web_search",
-            "max_uses": SEARCHES,
-            "allowed_callers": ["direct"],
-        }
-    ]
 
 
 def _answer(response: LLMResponse) -> dict | None:

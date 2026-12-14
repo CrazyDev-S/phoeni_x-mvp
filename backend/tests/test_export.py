@@ -73,6 +73,16 @@ def test_tblpr_children_are_in_schema_order(resume, template: str) -> None:
 
 
 @pytest.mark.parametrize("template", list(TEMPLATES))
+def test_skills_follow_the_summary_in_every_template(resume, template: str) -> None:
+    document, _ = _parts(render_docx(resume, ExportOptions(template=template)))
+    at = [
+        re.search(title, document, re.IGNORECASE).start()
+        for title in ("PROFESSIONAL SUMMARY", "TECHNICAL SKILLS", "PROFESSIONAL EXPERIENCE")
+    ]
+    assert at == sorted(at)
+
+
+@pytest.mark.parametrize("template", list(TEMPLATES))
 def test_heading_border_and_shading_precede_spacing(resume, template: str) -> None:
     _, styles = _parts(render_docx(resume, ExportOptions(template=template)))
     for name in ("ResumeSection", "ResumeBar"):

@@ -160,7 +160,7 @@ function isWords(text: string): boolean {
   return /\p{L}{2}/u.test(text);
 }
 
-/** A radio group's question: its legend, its radiogroup's label, or the text beside it. */
+/** The question over a group of radios or checkboxes: its legend, its label, or the text beside it. */
 function groupLabel(el: HTMLInputElement): string {
   const legend = el.closest("fieldset")?.querySelector("legend")?.textContent;
   if (legend?.trim()) return clean(legend);
@@ -169,13 +169,19 @@ function groupLabel(el: HTMLInputElement): string {
   if (named) return named;
   const root = el.getRootNode() as Document | ShadowRoot;
   const radios = Array.from(
-    root.querySelectorAll(`input[type=radio][name="${CSS.escape(el.name)}"]`),
+    root.querySelectorAll(`input[type=${el.type}][name="${CSS.escape(el.name)}"]`),
   );
   let scope: Element = el;
   while (scope.parentElement && !radios.every((r) => scope.contains(r))) {
     scope = scope.parentElement;
   }
   return textAround(scope) || clean(el.name);
+}
+
+function isGrouped(el: HTMLInputElement): boolean {
+  if (!el.name) return false;
+  const root = el.getRootNode() as Document | ShadowRoot;
+  return root.querySelectorAll(`input[type=${el.type}][name="${CSS.escape(el.name)}"]`).length > 1;
 }
 
 function isFileInput(el: Element): el is HTMLInputElement {
@@ -321,19 +327,24 @@ export function scanFrame(frameKey: string): FrameScan {
 
     const id = `${frameKey}:${index++}`;
     const { options, unknown } = optionsOf(el);
+    // One of several checkboxes answering one question. Its own label is only
+    // the choice: Lever's "Have you worked here before?" read as a bare "No".
+    const grouped = type === "checkbox" && isGrouped(input);
     fields.push({
       id,
       type,
       label: resolveLabel(el),
-      help: resolveHelp(el),
-      name: input.name ?? "",
+      help: resolveHelp(el) || (grouped ? groupLabel(input) : ""),
+      // Greenhouse labels its resume and its cover letter upload alike
+      // ("Attach") and names neither; only the id tells them apart.
+      name: input.name || (isFileInput(el) ? el.id : ""),
       autocomplete: input.autocomplete ?? "",
       required: input.required || el.getAttribute("aria-required") === "true",
       max_length: input.maxLength && input.maxLength > 0 ? input.maxLength : null,
       current_value: typeof input.value === "string" ? input.value.slice(0, 200) : "",
       options,
       options_unknown: unknown,
-      group: "",
+      group: grouped ? input.name : "",
       accept: isFileInput(el) ? el.accept : "",
     });
     registry.set(id, el);

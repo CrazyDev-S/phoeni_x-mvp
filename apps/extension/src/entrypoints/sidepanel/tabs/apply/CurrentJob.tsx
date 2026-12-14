@@ -28,6 +28,7 @@ import type { LinkedResume, ResumeKind, ResumeRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { EmptyNote } from "../../chrome-shell";
 import { ErrorNote, PanelField, Progress } from "../../components";
+import { AutoApplyButton } from "./AutoApplyButton";
 import { fillApplication, type FillReport } from "./fill-application";
 import { FillReportCard } from "./FillReport";
 import { ResumeDetails } from "./ResumeDetails";
@@ -265,6 +266,12 @@ export function CurrentJob({
                 : "Answers what it can and hands you the rest, ready to copy."}
             </p>
           </div>
+
+          {readable && (
+            <AutoApplyButton key={tab.url} tabs={[tab]} portalUrl={portalUrl}>
+              Send to Auto apply
+            </AutoApplyButton>
+          )}
 
           {resume && (
             <div className="flex gap-1.5">

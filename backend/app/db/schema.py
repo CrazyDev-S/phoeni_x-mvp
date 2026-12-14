@@ -254,6 +254,14 @@ UPGRADES = (
     # on every watch beat.
     "CREATE INDEX IF NOT EXISTS ix_generations_job ON generations "
     "((input->>'job_id'), created_at DESC)",
+    # 2026-12: auto_resume toggle on auto_apply; per-job resume choice on apply_jobs.
+    "ALTER TABLE auto_apply ADD COLUMN IF NOT EXISTS auto_resume boolean NOT NULL DEFAULT true",
+    "ALTER TABLE apply_jobs ADD COLUMN IF NOT EXISTS chosen_base_resume_id uuid "
+    "CONSTRAINT fk_apply_jobs_chosen_base_resume_id REFERENCES base_resumes(id) ON DELETE SET NULL",
+    # 2026-12: proxy_url lets the Playwright browser route through the user's own IP.
+    "ALTER TABLE auto_apply ADD COLUMN IF NOT EXISTS proxy_url text",
+    # 2026-12: pending_code holds an email verification code to inject into the form.
+    "ALTER TABLE apply_jobs ADD COLUMN IF NOT EXISTS pending_code text",
 )
 
 

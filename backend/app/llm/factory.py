@@ -17,7 +17,7 @@ from app.llm.provider import LLMProviderPort, MissingCredentialError
 from app.models.enums import CredentialStatus, LLMProvider
 from app.models.user import LLMCredential, UserSettings
 
-Tier = str  # heavy | mid | fast
+Tier = str  # heavy | mid | fast | search (no Settings field: always the default)
 
 
 async def load_api_key(

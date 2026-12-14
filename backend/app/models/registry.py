@@ -14,6 +14,7 @@ from app.models.application import (
     StageTemplate,
     StageTemplateItem,
 )
+from app.models.auto_apply import ApplyCompany, ApplyJob, AutoApply, BoardPosting, JobBoard
 from app.models.calendar import Meeting, MeetingSeries
 from app.models.freelancing import (
     FreelanceJob,
@@ -31,6 +32,7 @@ from app.models.freelancing import (
 from app.models.generation import Generation, GenerationEvent, LLMCall
 from app.models.job_link import JobLink
 from app.models.maintenance import MaintainedJob
+from app.models.outreach import Mailbox, OutreachCompany, OutreachContact, OutreachList
 from app.models.profile import (
     ApplicationFormAnswer,
     AutofillProfile,
@@ -45,9 +47,13 @@ __all__ = [
     "ApplicationFormAnswer",
     "ApplicationStage",
     "ApplicationStageEvent",
+    "ApplyCompany",
+    "ApplyJob",
+    "AutoApply",
     "AutofillProfile",
     "Base",
     "BaseResume",
+    "BoardPosting",
     "CandidateProfile",
     "FreelanceJob",
     "FreelanceJobAlert",
@@ -61,13 +67,18 @@ __all__ = [
     "Generation",
     "GenerationEvent",
     "JobApplication",
+    "JobBoard",
     "JobLink",
     "LLMCall",
     "LLMCredential",
+    "Mailbox",
     "MaintainedJob",
     "Meeting",
     "MeetingSeries",
     "ModelCatalog",
+    "OutreachCompany",
+    "OutreachContact",
+    "OutreachList",
     "ProfileEmployment",
     "Proposal",
     "ProposalVersion",

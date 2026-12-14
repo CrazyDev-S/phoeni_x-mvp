@@ -37,9 +37,11 @@ async def get_current_user(
     """
     if creds is None or not creds.credentials:
         raise _UNAUTH
+    return await user_for_token(creds.credentials, session)
 
-    token = creds.credentials
 
+async def user_for_token(token: str, session: AsyncSession) -> User:
+    """Whose token this is. Raises the 401 a request would get."""
     if token.startswith("rat_"):
         row = await session.scalar(
             select(ApiToken).where(

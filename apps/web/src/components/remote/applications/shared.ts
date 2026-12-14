@@ -14,6 +14,7 @@ import type { ComponentType } from "react";
 
 import type { Tone } from "@/components/status-badge";
 import type { Meeting } from "@/lib/calendar";
+import { resumePath, tailoredPath } from "@/lib/routes";
 
 export interface Stage {
   id: string;
@@ -92,8 +93,8 @@ export interface ResumeBrief extends ResumeRef {
 /** Where a resume opens in the portal. */
 export function resumeHref(resume: ResumeRef): string {
   return resume.kind === "tailored"
-    ? `/remote/resumes/tailored/${resume.id}`
-    : `/remote/resumes/${resume.id}`;
+    ? tailoredPath(resume.id)
+    : resumePath(resume.id);
 }
 
 export interface ApplicationDetail {

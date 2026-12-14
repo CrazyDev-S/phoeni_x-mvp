@@ -35,6 +35,7 @@ import {
   type PortfolioLink,
   type ProposalKind,
 } from "@/lib/freelancing";
+import { proposalPath } from "@/lib/routes";
 
 const NO_PROFILE = "__none";
 
@@ -111,7 +112,7 @@ export function NewProposalDialog({
     onSuccess: ({ proposal_id }) => {
       invalidateFreelancing(queryClient);
       onClose();
-      router.push(`/freelancing/proposals/${proposal_id}`);
+      router.push(proposalPath(proposal_id));
     },
   });
 

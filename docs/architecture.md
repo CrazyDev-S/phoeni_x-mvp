@@ -212,7 +212,11 @@ service worker. MV3 workers are evicted after ~30s idle; a tailoring run takes
 `URL.createObjectURL` (needed for the `.docx` download) does not exist in a
 worker at all. What the worker does fetch is short and has to work with the
 panel closed: the next-call badge, and Upwork capture - one POST per page
-change, finished well inside a worker's lifetime.
+change, finished well inside a worker's lifetime. The one exception is the
+proposal writer on Upwork's watch card: a content script can't reach the API
+itself, so the worker relays its calls (`lib/api-relay.ts`), each over its
+own port that pings while the call is out. The writing runs as a server-side
+generation that the card polls, so only a regenerated answer is a slow call.
 
 Related choices:
 
@@ -296,6 +300,19 @@ input still holds it); otherwise it is reported as unconfirmed, for the user to
 check. Cover letters, PDF-only uploads and Ashby's "autofill from resume"
 input, which would re-parse the file over the fields just filled, are left to
 the user.
+
+## Web search runs on the low-cost model
+
+Every call whose job is searching the web runs on the provider's `search` tier
+(`DEFAULT_TIERS` in `app/llm/catalog.py`): Claude Haiku 5.5 on Anthropic, GPT-6
+Luna on OpenAI. That covers resume analyse, discover and research stages, and
+the related-portfolio finder and Outreach's company research
+(`docs/outreach.md`). The tier has no Settings field; it follows the
+user's provider. Writing turns that merely carry the tool (tailoring, editing,
+import) keep their own model, because the writing is the expensive part to get
+wrong. The tool comes from one helper, `app/llm/search.web_search_tools`, in
+Anthropic's shape; the OpenAI adapter maps it to `{"type": "web_search"}` with
+`max_uses` as `max_tool_calls`.
 
 ## Honest limits
 

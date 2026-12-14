@@ -19,10 +19,13 @@ from app.core.timezone import utc_now
 from app.models.application import JobApplication
 from app.models.enums import GenerationKind, GenerationStatus, ResumeStatus
 from app.models.generation import Generation
-from app.models.profile import CandidateProfile
 from app.models.resume import BaseResume, TailoredResume
 from app.models.user import UserSettings
-from app.remote.services.candidate_profile import default_profile, generation_mode
+from app.remote.services.candidate_profile import (
+    candidate_input,
+    default_profile,
+    generation_mode,
+)
 from app.remote.services.links import link_application_posting, link_resume
 from app.remote.services.upgrades import enqueue_upgrade
 from app.remote.validation.posting import require_posting
@@ -42,25 +45,16 @@ router = APIRouter(tags=["generation"])
 INSTANT_PATH_WINDOW = timedelta(days=7)
 
 
-async def _profile_text(session: Session, user_id: uuid.UUID) -> str | None:
-    row = await session.scalar(
-        select(CandidateProfile)
-        .where(CandidateProfile.user_id == user_id)
-        .order_by(CandidateProfile.is_default.desc())
-        .limit(1)
-    )
-    return row.raw_profile_markdown if row else None
+async def _candidate(session: Session, user_id: uuid.UUID, requested: str | None) -> dict:
+    """Who the resume is for, and the mode it runs in.
 
-
-async def _mode(session: Session, user_id: uuid.UUID, requested: str | None) -> str:
-    """Default to Grounded when the profile gives a work history, Constructed when not.
-
-    A profile with only a name, contacts and education still reaches the model,
+    Grounded when the profile gives a work history, Constructed when not: a
+    profile with only a name, contacts and education still reaches the model,
     but there is no career in it to ground on.
     """
-    if requested in ("grounded", "constructed"):
-        return requested
-    return generation_mode(await default_profile(session, user_id))
+    profile = await default_profile(session, user_id)
+    mode = requested if requested in ("grounded", "constructed") else generation_mode(profile)
+    return {"mode": mode, **candidate_input(profile)}
 
 
 async def _owned_base(session: Session, user: CurrentUser, rid: uuid.UUID) -> BaseResume:
@@ -95,22 +89,24 @@ async def _owned_application(
 async def generate_from_story(
     body: GenerateFromStory, user: CurrentUser, session: Session
 ) -> GenerationAccepted:
-    mode = await _mode(session, user.id, body.mode)
+    candidate = await _candidate(session, user.id, body.mode)
     gen = await enqueue(
         session,
         user_id=user.id,
         kind=GenerationKind.RESUME_STORY,
         payload={
             "target_title": body.target_title,
-            "mode": mode,
             "skill_count": body.skill_count,
             "extra_instructions": body.extra_instructions,
             "display_name": body.display_name,
             "stack_label": body.stack_label,
-            "candidate_profile": await _profile_text(session, user.id),
+            **candidate,
         },
+        # The candidate is part of the key: the same request after a profile
+        # edit must write a new resume, not return the old one.
         key=idempotency_key(
-            "story", user.id, body.target_title, body.extra_instructions, body.skill_count
+            "story", user.id, body.target_title, body.extra_instructions, body.skill_count,
+            candidate,
         ),
     )
     return GenerationAccepted(id=gen.id, status=gen.status, kind=gen.kind)
@@ -125,21 +121,23 @@ async def generate_from_job(
     body: GenerateFromJob, user: CurrentUser, session: Session
 ) -> GenerationAccepted:
     require_posting(body.job_description)
-    mode = await _mode(session, user.id, body.mode)
+    candidate = await _candidate(session, user.id, body.mode)
+    if body.candidate_info:
+        candidate = {"mode": candidate["mode"], "candidate_profile": body.candidate_info}
     gen = await enqueue(
         session,
         user_id=user.id,
         kind=GenerationKind.RESUME_JOB,
         payload={
             "target_title": body.target_title,
-            "mode": mode,
             "job_description": body.job_description,
             "extra_instructions": body.extra_instructions,
             "display_name": body.display_name,
-            "candidate_profile": body.candidate_info
-            or await _profile_text(session, user.id),
+            **candidate,
         },
-        key=idempotency_key("job", user.id, body.target_title, body.job_description),
+        key=idempotency_key(
+            "job", user.id, body.target_title, body.job_description, candidate
+        ),
     )
     return GenerationAccepted(id=gen.id, status=gen.status, kind=gen.kind)
 

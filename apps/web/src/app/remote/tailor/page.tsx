@@ -41,6 +41,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useGeneration } from "@/hooks/use-generation";
 import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
+import { applicationPath, tailoredPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 /** The API's own bounds, so the counter cannot promise something it will reject. */
@@ -199,7 +200,7 @@ function TailorForm() {
                 )}
               </span>
               <Button asChild variant="outline" size="xs">
-                <Link href={`/remote/applications/${application.id}`}>Back to the application</Link>
+                <Link href={applicationPath(application.id)}>Back to the application</Link>
               </Button>
             </Panel>
           )}
@@ -349,7 +350,7 @@ function RecentTailoredList({ rows, total }: { rows: RecentTailored[]; total: nu
           {rows.map((t) => (
             <li key={t.id}>
               <Link
-                href={`/remote/resumes/tailored/${t.id}`}
+                href={tailoredPath(t.id)}
                 className="hover:bg-muted/50 flex items-center gap-2 px-3 py-1.5"
               >
                 <span className="min-w-0 flex-1 truncate">

@@ -32,16 +32,9 @@ from app.remote.export.profiles import (
 )
 from app.remote.export.templates import contact_icon_look, heading_icon_look
 from app.remote.resume.document import Header, Resume
+from app.remote.resume.renderer import SECTION_ORDER
 
-SECTION_TITLES = {
-    "summary": "PROFESSIONAL SUMMARY",
-    "skills": "TECHNICAL SKILLS",
-    "experience": "PROFESSIONAL EXPERIENCE",
-    "projects": "SELECTED PROJECTS",
-    "education": "EDUCATION",
-    "certifications": "CERTIFICATIONS",
-    "languages": "LANGUAGES",
-}
+SECTION_TITLES = dict(SECTION_ORDER)
 
 # A band of colour across the top of page one. Padding is in points; the web
 # preview draws the same numbers.
@@ -123,14 +116,9 @@ class DocxRenderer:
         """Section order and content. Shared with the web preview, which
         overrides only the primitives below so it cannot drift from this."""
         self._header(resume)
-        # A template lays its sections out in its own order; ATS keeps the
-        # order the generator writes them in.
-        t = self.spec.template
-        order = t.sections if t else (
-            "summary", "skills", "experience", "projects", "education", "certifications", "languages",
-        )
-        for name in order:
-            getattr(self, f"_{name}")(resume)
+        # A template changes how a resume looks, never the order it reads in.
+        for key, _ in SECTION_ORDER:
+            getattr(self, f"_{key}")(resume)
 
     # -- sections ----------------------------------------------------------
 
@@ -460,6 +448,10 @@ class DocxRenderer:
 
         label_w = Inches(self.spec.skills_label_in)
         value_w = content_width(self.section) - label_w
+        # LibreOffice, which makes the PDF, sizes columns from the grid; Word
+        # from the cells.
+        for column, width in zip(table.columns, (label_w, value_w), strict=True):
+            column.width = width
         for cat in r.skills:
             row = table.add_row()
             for cell, width, text, bold in (

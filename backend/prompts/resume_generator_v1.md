@@ -814,11 +814,18 @@ related tools across lines, and reads as an inventory. Four broad, evenly-weight
 categories score higher and scan faster.
 
 ```
-Languages & Frameworks    Go, TypeScript, Python, gRPC, React
-Infrastructure & Cloud    Kubernetes, Terraform, AWS, ArgoCD, Docker
-Data & Messaging          Kafka, PostgreSQL, Redis, Snowflake
-Practices & Tooling       Event-driven design, TDD, OpenTelemetry, CI/CD
+Languages & Frameworks    Go, TypeScript, Python, gRPC, React, Node.js, Java, Rust, GraphQL, REST, FastAPI, Django, Spring Boot, Express.js, Svelte
+Infrastructure & Cloud    Kubernetes, Terraform, AWS, GCP, ArgoCD, Docker, Helm, Istio, Pulumi, CloudFormation, Lambda, ECS, Vault, Consul, Nginx
+Data & Messaging          Kafka, PostgreSQL, Redis, Snowflake, DynamoDB, Elasticsearch, MongoDB, RabbitMQ, Spark, Airflow, dbt, BigQuery, Cassandra, ClickHouse, Flink
+Practices & Tooling       Event-driven design, TDD, OpenTelemetry, CI/CD, GitOps, Trunk-based dev, Feature flags, Blue-green deploys, Chaos engineering, SLO budgets, gRPC contract testing, Datadog, PagerDuty, LaunchDarkly, Backstage
 ```
+
+**60–80 technologies total across the four categories — roughly 15–20 per line.**
+The task message may set a different range. Under it is a defect, and so is over it. Senior engineers use dozens of tools; a sparse
+skills block reads as junior. Fill each line with real, defensible technologies:
+JD keywords first, then sharp/edge skills that prove depth (e.g. `exactly-once Kafka`,
+`tiered storage`, `eBPF`, `io_uring`, `WASM`, `CRDTs`). Every item must be era-legal
+and defensible under questioning.
 
 **Formatting consistency is scored.** Every line follows the identical pattern:
 
@@ -826,24 +833,33 @@ Practices & Tooling       Event-driven design, TDD, OpenTelemetry, CI/CD
   lines and not others. Pick one and hold it.
 - Same separator throughout: comma + single space. Never mix in slashes, pipes or
   middle dots.
-- Same item count per line, within one or two: 4–6 items, unless the candidate asked for a
-  total, in which case about a quarter of it per line. A line of 9 next to a line of
-  2 looks unplanned.
+- Same item count per line, within one or two: 15–20 items. A line of 18 next to a line of
+  10 looks unplanned.
 - **No parentheticals**, with one exception: expanding an acronym on first use so both
   forms tokenize — `Infrastructure as Code (IaC)`. Depth proof like
   `Kafka (exactly-once, tiered storage)` belongs in an experience bullet, not here.
   Parentheses on some lines and not others is exactly the inconsistency that gets flagged.
 - Labels aligned to the same column so the block reads as a table without being one.
 
-**Prioritise ruthlessly.** The block is an index, not an inventory:
+**Prioritise, then fill to density.** The block is a comprehensive technical index:
 
 - **The JD's must-have technologies come first in their line**, in the JD's own spelling.
   A recruiter scanning for `Kubernetes` should hit it in the first three words of a line.
-- **Drop anything the JD does not ask for and the bullets do not prove.** Every item that
-  is neither in the JD nor demonstrated below is dilution — it pushes the relevant terms
-  rightward and downward.
-- **General / commodity stacks: one word, no elaboration**, and only if the JD names
-  them. Git, Jira, REST, Agile need no space of their own.
+- **After JD keywords, expand into the full ecosystem** the role touches. Do NOT limit
+  skills to only what the JD mentions — a senior engineer's toolbox is far wider than any
+  single posting. Fill each category with related and adjacent technologies:
+  - **Languages & Frameworks**: the JD's stack plus complementary languages, frameworks,
+    ORMs, testing libraries, and build tools the engineer would use alongside them.
+  - **Infrastructure & Cloud**: cloud services, container orchestration, IaC tools,
+    service mesh, secrets management, networking, load balancing, DNS, CDN.
+  - **Data & Messaging**: databases (SQL, NoSQL, graph, time-series), caches, message
+    brokers, streaming platforms, ETL/ELT, data warehouses, search engines.
+  - **Practices & Tooling**: CI/CD, observability, testing strategies, deployment
+    patterns, security tooling, dev-experience tools, documentation platforms.
+- **Include sharp/edge skills** that demonstrate real depth — specific protocols, patterns,
+  and techniques: `io_uring`, `eBPF`, `CRDTs`, `exactly-once delivery`, `write-ahead log`,
+  `blue-green deploys`, `canary releases`, `SLO budgets`, `contract testing`, `WAL`,
+  `connection pooling`, `circuit breakers`, `backpressure`, `fan-out/fan-in`.
 - Never a single lonely specialist term — a cluster of 3–5 sharp ones reads as practice;
   one reads as a buzzword.
 - Everything here must be defensible under questioning, and era-legal per the ledger.

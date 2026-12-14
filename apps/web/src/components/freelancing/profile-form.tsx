@@ -34,6 +34,7 @@ import {
   type WorkEntry,
 } from "@/lib/freelancing";
 import { hasWriting, isSaved, versionLabel, type ProfileVersion } from "@/lib/profile-writer";
+import { proposalPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
 interface Draft {
@@ -417,7 +418,7 @@ function DraftedFrom({ profileId }: { profileId: string }) {
           return (
             <li key={p.id}>
               <Link
-                href={`/freelancing/proposals/${p.id}`}
+                href={proposalPath(p.id)}
                 className="hover:bg-muted/50 focus-visible:ring-ring/40 flex items-center gap-2 px-3 py-1.5 outline-none focus-visible:ring-2"
               >
                 <span className="min-w-0 flex-1 truncate font-medium">{p.job?.title ?? "Untitled posting"}</span>

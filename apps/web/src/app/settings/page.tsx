@@ -24,6 +24,8 @@ import { useTheme } from "next-themes";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
+import { ServerForm } from "@/components/desktop/server-form";
+import { AppVersion } from "@/components/desktop/updates";
 import { AutofillProfile } from "@/components/remote/autofill-profile-card";
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
@@ -57,6 +59,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { initialsOf, nameOf, useMe } from "@/hooks/use-me";
 import { request, tokens as authTokens } from "@/lib/api";
+import { useDesktop } from "@/lib/desktop";
 import { PALETTES } from "@/lib/palettes";
 import { usePalette } from "@/lib/use-palette";
 import { cn } from "@/lib/utils";
@@ -188,6 +191,7 @@ function SettingsSections() {
   const target: Section | null = isSection(requested) ? requested : null;
 
   const [active, setActive] = useState<Section>(target ?? "profile");
+  const desktop = useDesktop();
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
@@ -322,6 +326,14 @@ function SettingsSections() {
           <SettingsSection id="appearance" title="Appearance">
             <AppearanceBody />
             <Rule />
+            {desktop && (
+              <>
+                <ServerForm />
+                <Rule />
+                <AppVersion />
+                <Rule />
+              </>
+            )}
             <AccountRow />
           </SettingsSection>
         </div>
@@ -772,7 +784,7 @@ function ExtensionTokens() {
             {pack.isLoading
               ? "Checking…"
               : pkg?.available
-                ? `Packaged ${new Date(pkg.builtAt!).toLocaleDateString()} · ${formatBytes(pkg.bytes!)}`
+                ? `Packaged ${new Date(pkg.built_at!).toLocaleDateString()} · ${formatBytes(pkg.bytes!)}`
                 : "Not packaged yet"}
           </div>
         </div>

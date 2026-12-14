@@ -1,10 +1,13 @@
 /**
- * The background half of the portal's Refresh: keep the relay registered for
- * the portal URL in Settings, and refresh every open Upwork list at once,
- * tallying what the reloaded pages bring in.
+ * The background half of the portal's line to the extension: keep the relay
+ * registered for the portal URL in Settings, answer what it passes on, and for
+ * the portal's Refresh, refresh every open Upwork list at once, tallying what
+ * the reloaded pages bring in.
  */
 import { getSettings } from "./api";
 import { PORTAL_BRIDGE_SCRIPT, PORTAL_URL_KEY, TOKEN_KEY, UPWORK_PAUSED_KEY } from "./constants";
+import { answerPortal } from "./portal-answers";
+import { isPortalRequest } from "./portal-protocol";
 import { refreshOf } from "./upwork-capture";
 
 export interface UpworkCheckAll {
@@ -29,9 +32,9 @@ export function installPortalBridge(): void {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes[PORTAL_URL_KEY]) void syncBridge();
   });
-  chrome.runtime.onMessage.addListener((message: { type?: string }, _sender, sendResponse) => {
-    if (message?.type !== "upwork:check-all") return false;
-    void checkAll().then(sendResponse);
+  chrome.runtime.onMessage.addListener((message: { type?: string; request?: unknown }, sender, sendResponse) => {
+    if (message?.type !== "portal:ask" || !isPortalRequest(message.request)) return false;
+    void answerPortal(message.request, sender.tab).then(sendResponse);
     return true;
   });
 }
@@ -63,7 +66,7 @@ async function syncBridge(): Promise<void> {
   );
 }
 
-async function checkAll(): Promise<UpworkCheckAll> {
+export async function checkAll(): Promise<UpworkCheckAll> {
   const local = await chrome.storage.local.get([UPWORK_PAUSED_KEY, TOKEN_KEY]);
   const out: UpworkCheckAll = {
     lists: 0,

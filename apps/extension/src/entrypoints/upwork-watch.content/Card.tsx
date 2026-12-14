@@ -6,6 +6,7 @@ import type { Watcher, WatchState } from "@/lib/upwork-watch";
 
 import { Portfolio } from "./Portfolio";
 import { ago } from "./time";
+import { Writer } from "./Writer";
 
 export type View =
   | { kind: "loading" }
@@ -15,6 +16,9 @@ export type View =
 // A client seen this recently is on the posting now.
 const HERE_MS = 5 * 60_000;
 const MINIMIZED_KEY = "watchCardMinimized";
+
+/** The card's fold-out tools, one open at a time so the card stays a card. */
+type Tool = "portfolio" | "writer";
 
 export function Card({
   view,
@@ -81,7 +85,9 @@ function Watching({
 }) {
   const now = useNow();
   const [pending, setPending] = useState<boolean | null>(null);
+  const [tool, setTool] = useState<Tool | null>(null);
   const notify = pending ?? state.notify;
+  const opener = (which: Tool) => (open: boolean) => setTool(open ? which : null);
   const seen = state.activity.last_client_activity ? Date.parse(state.activity.last_client_activity) : null;
   const here = seen !== null && now - seen <= HERE_MS;
 
@@ -106,7 +112,7 @@ function Watching({
 
   const others = state.watchers.filter((w) => !w.you);
   return (
-    <section className="card" data-here={here} aria-label="PhoeniX client watch">
+    <section className="card" data-here={here} data-wide={tool === "writer"} aria-label="PhoeniX client watch">
       <header className="head">
         <Beacon here={here} />
         <span className="eyebrow">Client watch</span>
@@ -131,7 +137,14 @@ function Watching({
         <Stat label="Hired" value={state.activity.total_hired} />
       </dl>
 
-      <Portfolio state={state} now={now} onFind={onFindPortfolio} />
+      <Portfolio
+        state={state}
+        now={now}
+        open={tool === "portfolio"}
+        onOpen={opener("portfolio")}
+        onFind={onFindPortfolio}
+      />
+      <Writer jobId={state.job_id} open={tool === "writer"} onOpen={opener("writer")} />
 
       <footer className="foot">
         <button

@@ -1,0 +1,43 @@
+/**
+ * What the portal may ask the extension, whether it runs in a browser tab
+ * (`entrypoints/portal-bridge.content.ts`) or as the desktop app
+ * (`lib/desktop-link.ts`). Each request is answered the same way:
+ *   portal    -> { source: "phoenix-portal", type, id, ...payload }
+ *   extension -> { source: "phoenix-extension", type: `${type}:started`, id }  at once
+ *   extension -> { source: "phoenix-extension", type: `${type}:done`, id, result }  null when it failed
+ *
+ * "outreach:hello", "outreach:send" and "outreach:test" are Outreach: is the
+ * extension here, send the outbox now, and send a mailbox a test email
+ * (`lib/outreach`). "upwork:check" is the job list's Refresh; "upwork:profile"
+ * reads a freelancer's Upwork profile for the profile form (`lib/upwork-profile`).
+ * The answers themselves are in `lib/portal-answers`.
+ */
+export const PORTAL_REQUESTS = [
+  "upwork:check",
+  "upwork:profile",
+  "outreach:hello",
+  "outreach:send",
+  "outreach:test",
+] as const;
+
+export interface PortalRequest {
+  source: "phoenix-portal";
+  type: (typeof PORTAL_REQUESTS)[number];
+  id: string;
+  url?: unknown;
+  mailbox?: unknown;
+}
+
+/** Requests from a newer portal are not ours to answer: silence tells it to say so. */
+export function isPortalRequest(data: unknown): data is PortalRequest {
+  const request = data as Partial<PortalRequest> | null;
+  return (
+    request?.source === "phoenix-portal" &&
+    typeof request.id === "string" &&
+    (PORTAL_REQUESTS as readonly unknown[]).includes(request.type)
+  );
+}
+
+export function reply(request: PortalRequest, phase: "started" | "done", result?: unknown) {
+  return { source: "phoenix-extension", type: `${request.type}:${phase}`, id: request.id, result };
+}
