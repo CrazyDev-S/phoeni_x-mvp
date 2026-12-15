@@ -26,8 +26,8 @@ use tokio_tungstenite::{
     },
 };
 
-/// This computer only. The extension has the same port.
-const ADDRESS: &str = "127.0.0.1:47615";
+/// On 127.0.0.1, this computer only. The extension has the same port.
+const PORT: u16 = 47615;
 
 /// The browsers connected now, the latest last.
 #[derive(Default)]
@@ -46,7 +46,7 @@ pub fn extension_send(message: Value, extensions: State<'_, Extensions>) -> bool
 
 pub async fn listen(app: AppHandle) {
     let listener = loop {
-        match TcpListener::bind(ADDRESS).await {
+        match bind().await {
             Ok(listener) => break listener,
             // Started again at once, the window before this one may still be closing.
             Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
@@ -60,6 +60,16 @@ pub async fn listen(app: AppHandle) {
             Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
         }
     }
+}
+
+#[cfg(windows)]
+async fn bind() -> std::io::Result<TcpListener> {
+    TcpListener::from_std(crate::winsock::listen_here(PORT)?)
+}
+
+#[cfg(not(windows))]
+async fn bind() -> std::io::Result<TcpListener> {
+    TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, PORT)).await
 }
 
 async fn serve(app: AppHandle, stream: TcpStream) {

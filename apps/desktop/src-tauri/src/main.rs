@@ -9,6 +9,8 @@
 mod bridge;
 mod downloads;
 mod pages;
+#[cfg(windows)]
+mod winsock;
 
 use tauri::{
     webview::{NewWindowResponse, PageLoadEvent},

@@ -59,7 +59,9 @@ After the logo changes: `npm run icons -w @phoenix/desktop`.
 The app listens on this computer only, and accepts only browser extensions: a
 web page cannot fake the `chrome-extension://` origin its browser sends. The
 extension tries to connect every 30 seconds, so allow it that long after opening
-the app. With several browsers connected, requests go to the latest.
+the app. On Windows that line is opened on Windows' own TCP (`src-tauri/src/winsock.rs`),
+below the layers some VPNs add to every program: Astrill's (`ASProxy64.dll`)
+crashed the app on the first connection. With several browsers connected, requests go to the latest.
 
 ## Other sites' pages
 
