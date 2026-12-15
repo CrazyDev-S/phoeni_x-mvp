@@ -81,6 +81,10 @@ class GenerationKind(StrEnum):
     PROFILE = "profile"
     # Freelancing: live products like a posting's, found on the web for its shared row.
     PORTFOLIO = "portfolio"
+    # Freelancing: who a posting's client is, and their LinkedIn, found from the page and the web.
+    CLIENT_IDENTITY = "client_identity"
+    # Runs of a removed client email finder: kept so their rows and costs still load.
+    CLIENT_EMAIL = "client_email"
     # Remote: one outreach contact's company researched, resume fitted, email drafted.
     OUTREACH = "outreach"
 

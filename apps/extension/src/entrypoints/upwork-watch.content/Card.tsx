@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { applyUrl } from "@/lib/upwork";
 import type { Watcher, WatchState } from "@/lib/upwork-watch";
 
+import { Client } from "./Client";
 import { Portfolio } from "./Portfolio";
 import { ago } from "./time";
 import { Writer } from "./Writer";
@@ -18,16 +19,18 @@ const HERE_MS = 5 * 60_000;
 const MINIMIZED_KEY = "watchCardMinimized";
 
 /** The card's fold-out tools, one open at a time so the card stays a card. */
-type Tool = "portfolio" | "writer";
+type Tool = "client" | "portfolio" | "writer";
 
 export function Card({
   view,
   onNotify,
   onFindPortfolio,
+  onFindClient,
 }: {
   view: View;
   onNotify: (notify: boolean) => Promise<void>;
   onFindPortfolio: () => Promise<void>;
+  onFindClient: () => Promise<void>;
 }) {
   const [minimized, setMinimized] = useMinimized();
 
@@ -61,6 +64,7 @@ export function Card({
         onMinimize={setMinimized}
         onNotify={onNotify}
         onFindPortfolio={onFindPortfolio}
+        onFindClient={onFindClient}
       />
     </div>
   );
@@ -74,6 +78,7 @@ function Watching({
   onMinimize,
   onNotify,
   onFindPortfolio,
+  onFindClient,
 }: {
   state: WatchState;
   refreshing?: boolean;
@@ -82,6 +87,7 @@ function Watching({
   onMinimize: (minimized: boolean) => void;
   onNotify: (notify: boolean) => Promise<void>;
   onFindPortfolio: () => Promise<void>;
+  onFindClient: () => Promise<void>;
 }) {
   const now = useNow();
   const [pending, setPending] = useState<boolean | null>(null);
@@ -137,6 +143,13 @@ function Watching({
         <Stat label="Hired" value={state.activity.total_hired} />
       </dl>
 
+      <Client
+        state={state}
+        now={now}
+        open={tool === "client"}
+        onOpen={opener("client")}
+        onFind={onFindClient}
+      />
       <Portfolio
         state={state}
         now={now}

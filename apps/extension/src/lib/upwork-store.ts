@@ -15,7 +15,8 @@
 
 /**
  * Upwork's store for the posting `key` (its 21-digit id), packed to plain JSON:
- * `{job, buyer, sands}`.
+ * `{job, buyer, sands}`, or with `everything` the whole posting module (the
+ * client's past reviews and other jobs too) when it fits.
  *
  * `fresh: false` reads the open page (no request to Upwork). `fresh: true`
  * loads the posting in a hidden frame of the same tab and reads that, which is
@@ -29,6 +30,7 @@ export function readUpworkJob(
   key: string,
   fresh: boolean,
   timeoutMs: number,
+  everything = false,
 ): Promise<Record<string, unknown> | null> {
   type Tree = Record<string, any>;
   // Upwork's ciphertext is the id behind a "~": the id is what is compared.
@@ -78,7 +80,8 @@ export function readUpworkJob(
   };
 
   const pack = (details: Tree): Record<string, unknown> | null => {
-    for (const keys of [["job", "buyer", "sands"], ["job", "buyer"]]) {
+    const narrow = [["job", "buyer", "sands"], ["job", "buyer"]];
+    for (const keys of everything ? [Object.keys(details), ...narrow] : narrow) {
       const picked: Tree = {};
       for (const k of keys) if (details[k] != null) picked[k] = details[k];
       const seen = new WeakSet<object>();

@@ -197,13 +197,63 @@ class JobPortfolio(BaseModel):
     found_by: Teammate | None = None
 
 
-class PortfolioSearch(BaseModel):
-    """A search for the posting's related portfolio: running now, or this user's own that failed."""
+class SearchRun(BaseModel):
+    """A web search on the worker for the posting: running now, or this user's own that failed."""
 
     started_at: datetime
     by: Teammate | None = None
     running: bool
     error: str | None = None
+
+
+class ClientLinkedIn(BaseModel):
+    url: str
+    kind: Literal["person", "company"]
+    name: str = ""
+    # "Posted this job", or their title at the client's company ("CTO", "Founder & CEO").
+    role: str = ""
+    # How the evidence ties this profile to the client, in a sentence.
+    why: str = ""
+    # A search result or the page showed this address; false is the model's lead, unconfirmed.
+    seen: bool = False
+
+
+class ClientIdentity(BaseModel):
+    """Who a posting's client is and their LinkedIn: see ``freelancing.client_finder``."""
+
+    person: str = ""
+    company: str = ""
+    summary: str = ""
+    confidence: Literal["high", "medium", "low", "none"] = "none"
+    clues: list[str] = Field(default_factory=list)
+    linkedin: list[ClientLinkedIn] = Field(default_factory=list)
+    found_at: datetime
+    found_by: Teammate | None = None
+
+
+class PageLink(BaseModel):
+    url: str = Field(max_length=2000)
+    text: str = Field(default="", max_length=300)
+
+
+class PageHarvest(BaseModel):
+    """Everything the posting's page holds, hidden parts included, as the extension read it."""
+
+    url: str = Field(max_length=2000)
+    title: str = Field(default="", max_length=500)
+    text: str = Field(default="", max_length=120_000)
+    links: list[PageLink] = Field(default_factory=list, max_length=600)
+
+
+class ClientLookupIn(BaseModel):
+    page: PageHarvest
+    # Upwork's own store for the posting, whole: it holds what the page does not show.
+    state: dict | None = None
+
+    @field_validator("state")
+    @classmethod
+    def _bounded_state(cls, value: dict | None) -> dict | None:
+        return bounded_state(value)
 
 
 class Watcher(Teammate):
@@ -268,7 +318,10 @@ class JobDetail(JobCard):
     deleted_by: Teammate | None = None
     # The related portfolio last found for it, by anyone; null until someone looks.
     portfolio: JobPortfolio | None = None
-    portfolio_search: PortfolioSearch | None = None
+    portfolio_search: SearchRun | None = None
+    # Who the client is, as anyone's lookup last found them; null until someone looks.
+    client_identity: ClientIdentity | None = None
+    client_search: SearchRun | None = None
 
 
 class JobPage(Page[JobCard]):
@@ -340,9 +393,11 @@ class WatchOut(BaseModel):
     total_applicants: int | None
     activity: dict
     events: list[WatchEvent] = Field(default_factory=list)
-    # The card on Upwork shows the posting's related portfolio as well.
+    # The card on Upwork shows the posting's related portfolio and its client's identity as well.
     portfolio: JobPortfolio | None = None
-    portfolio_search: PortfolioSearch | None = None
+    portfolio_search: SearchRun | None = None
+    client_identity: ClientIdentity | None = None
+    client_search: SearchRun | None = None
 
 
 class AlertOut(BaseModel):

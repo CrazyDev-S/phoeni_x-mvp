@@ -177,6 +177,11 @@ async def _process(session, generation: Generation) -> None:
 
         await run_portfolio_generation(session, generation)
         return
+    if generation.kind is GenerationKind.CLIENT_IDENTITY:
+        from app.freelancing.client_finder import run_client_generation
+
+        await run_client_generation(session, generation)
+        return
     if generation.kind is GenerationKind.OUTREACH:
         # Remote outreach: one contact's company, fitted resume and email.
         from app.remote.outreach.prepare import run_outreach_generation

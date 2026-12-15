@@ -14,11 +14,13 @@
  *
  * Every call is one short request (a refresh waits at most ~20s for Upwork's
  * frame), which a service worker finishes well inside its lifetime. A related-
- * portfolio search takes minutes, so it runs on the server's worker: starting
- * it is one POST, and the card's heartbeats show it until the list lands.
+ * portfolio search or a client lookup takes minutes, so it runs on the
+ * server's worker: starting it is one POST, and the card's heartbeats show it
+ * until the answer lands.
  */
 import { api, ApiError } from "./api";
-import type { Portfolio, PortfolioSearch } from "./portfolio";
+import type { ClientIdentity, PageHarvest } from "./client-finder";
+import type { Portfolio, SearchRun } from "./portfolio";
 import { jobKey, openPosting } from "./upwork";
 import { readUpworkJob } from "./upwork-store";
 
@@ -55,7 +57,10 @@ export interface WatchState {
   events: WatchEvent[];
   /** The posting's related portfolio, shown on the card; see `lib/portfolio`. */
   portfolio: Portfolio | null;
-  portfolio_search: PortfolioSearch | null;
+  portfolio_search: SearchRun | null;
+  /** Who the client is and their LinkedIn; see `lib/client-finder`. */
+  client_identity: ClientIdentity | null;
+  client_search: SearchRun | null;
 }
 
 interface TeamAlert extends Omit<WatchEvent, "kind"> {
@@ -79,7 +84,9 @@ export type WatchMessage =
   | { type: "watch:report"; key: string; url: string; read: ReadMode }
   | { type: "watch:notify"; key: string; jobId: string; notify: boolean }
   // Start a related-portfolio search (it runs on the server), then a heartbeat that shows it running.
-  | { type: "watch:portfolio"; key: string; url: string; jobId: string };
+  | { type: "watch:portfolio"; key: string; url: string; jobId: string }
+  // Start finding the client from all the page holds (it runs on the server), then a heartbeat.
+  | { type: "watch:client"; key: string; url: string; jobId: string; page: PageHarvest };
 
 export type WatchReply =
   | { ok: true; state: WatchState }
@@ -142,8 +149,8 @@ async function handle(message: WatchMessage, tab: chrome.tabs.Tab): Promise<Watc
       await shareWithTabs(message.key, state, tabId);
       return { ok: true, state };
     }
-    if (message.type === "watch:portfolio") {
-      await api(`/api/v1/freelancing/jobs/${message.jobId}/portfolio`, { method: "POST" });
+    if (message.type !== "watch:report") {
+      await startSearch(message, tabId);
       const state = await report({ type: "watch:report", key: message.key, url: message.url, read: "none" }, tab);
       await shareWithTabs(message.key, state, tabId);
       return { ok: true, state };
@@ -152,6 +159,21 @@ async function handle(message: WatchMessage, tab: chrome.tabs.Tab): Promise<Watc
   } catch (error) {
     const signedOut = error instanceof ApiError && (error.status === 401 || error.code === "NO_TOKEN");
     return { ok: false, signedOut, error: error instanceof Error ? error.message : "Something went wrong" };
+  }
+}
+
+/** One short POST that queues a search on the server's worker; the heartbeat after it shows it running. */
+async function startSearch(
+  message: Extract<WatchMessage, { type: "watch:portfolio" | "watch:client" }>,
+  tabId: number,
+): Promise<void> {
+  const job = `/api/v1/freelancing/jobs/${message.jobId}`;
+  if (message.type === "watch:portfolio") {
+    await api(`${job}/portfolio`, { method: "POST" });
+  } else {
+    // Upwork's whole store for the posting: it holds what the page never shows.
+    const state = await read(tabId, message.key, false, true);
+    await api(`${job}/client`, { method: "POST", body: JSON.stringify({ page: message.page, state }) });
   }
 }
 
@@ -169,13 +191,18 @@ async function report(message: Extract<WatchMessage, { type: "watch:report" }>, 
   return out;
 }
 
-async function read(tabId: number, key: string, fresh: boolean): Promise<Record<string, unknown> | null> {
+async function read(
+  tabId: number,
+  key: string,
+  fresh: boolean,
+  everything = false,
+): Promise<Record<string, unknown> | null> {
   try {
     const [injection] = await chrome.scripting.executeScript({
       target: { tabId, frameIds: [0] },
       world: "MAIN",
       func: readUpworkJob,
-      args: [key, fresh, fresh ? FRESH_WAIT_MS : PAGE_WAIT_MS],
+      args: [key, fresh, fresh ? FRESH_WAIT_MS : PAGE_WAIT_MS, everything],
     });
     return (injection?.result as Record<string, unknown> | null | undefined) ?? null;
   } catch {

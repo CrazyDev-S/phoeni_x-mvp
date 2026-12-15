@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from html import unescape
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 from bs4 import BeautifulSoup
@@ -19,6 +20,14 @@ HEADERS = {
 MAX_REDIRECTS = 5
 MAX_HTML = 1_500_000
 TEXT_KEPT = 3_000
+MAX_LINKS = 300
+
+# Not inside a word, and not a fediverse handle ("@paul@toot.cafe").
+EMAIL = re.compile(r"(?<![\w.+@-])[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}", re.I)
+# Files named like an address: "logo@2x.png".
+NOT_MAIL = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".css", ".js")
+# Cloudflare hides a site's addresses from bots behind a XOR-coded hex string.
+CLOUDFLARE = re.compile(r'data-cfemail="([0-9a-f]+)"|/cdn-cgi/l/email-protection#([0-9a-f]+)', re.I)
 
 
 @dataclass
@@ -27,6 +36,26 @@ class Page:
     title: str
     description: str
     text: str
+    # Every link on the page, footer included: where a site links its social profiles.
+    links: list[str]
+    # Every address on the whole page, the ones Cloudflare hides included.
+    emails: list[str]
+
+
+def emails_in(text: str) -> list[str]:
+    """The addresses in a page or text, lowercased, in order, Cloudflare's hidden ones decoded."""
+    found = [m.lower() for m in EMAIL.findall(unescape(unquote(text)))]
+    for coded in CLOUDFLARE.findall(text):
+        found.append(_cloudflare(coded[0] or coded[1]))
+    return [e for e in dict.fromkeys(found) if EMAIL.fullmatch(e) and not e.endswith(NOT_MAIL)]
+
+
+def _cloudflare(code: str) -> str:
+    try:
+        key = int(code[:2], 16)
+        return "".join(chr(int(code[i : i + 2], 16) ^ key) for i in range(2, len(code), 2)).lower()
+    except ValueError:
+        return ""
 
 
 def candidates(website: str, domain: str) -> list[str]:
@@ -50,6 +79,12 @@ async def homepage(website: str, domain: str) -> Page | None:
             if page is not None:
                 return page
     return None
+
+
+async def read_page(url: str) -> Page | None:
+    """One page, or None when it does not answer with HTML."""
+    async with httpx.AsyncClient(timeout=TIMEOUT, headers=HEADERS, follow_redirects=False) as client:
+        return await _open(client, url)
 
 
 async def _open(client: httpx.AsyncClient, url: str) -> Page | None:
@@ -77,6 +112,7 @@ def _read(url: str, html: str) -> Page:
         "meta", attrs={"property": "og:description"}
     )
     description = (meta.get("content") or "").strip() if meta else ""
+    links = list(dict.fromkeys(urljoin(url, a["href"]) for a in soup.find_all("a", href=True)))[:MAX_LINKS]
     for tag in soup(["script", "style", "noscript", "svg", "nav", "footer"]):
         tag.decompose()
     text = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
@@ -86,4 +122,6 @@ def _read(url: str, html: str) -> Page:
         title=title[:200],
         description=description[:500],
         text=text[:TEXT_KEPT],
+        links=links,
+        emails=emails_in(html),
     )

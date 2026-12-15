@@ -5,7 +5,7 @@ import { usePicks, where, type PortfolioLink } from "@/lib/portfolio";
 import type { WatchState } from "@/lib/upwork-watch";
 
 import { CopyButton } from "./Copy";
-import { ago } from "./time";
+import { ago, elapsed } from "./time";
 
 /**
  * The posting's related portfolio, on the watch card: one row until opened,
@@ -163,9 +163,4 @@ function Item({
       </span>
     </li>
   );
-}
-
-function elapsed(since: number, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }

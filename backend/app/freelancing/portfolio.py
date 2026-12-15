@@ -24,7 +24,6 @@ from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import httpx
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.net import refused
@@ -117,7 +116,6 @@ CHECK_HEADERS = {
 STANDING = {401, 403, 429, 503}
 MAX_REDIRECTS = 5
 
-LIVE = (GenerationStatus.QUEUED, GenerationStatus.RUNNING)
 # What a failed search tells whoever ran it, where the provider's words would not help.
 PROBLEMS = {
     "NO_PROVIDER_KEY": "Add an AI provider key in Settings to find a related portfolio.",
@@ -135,16 +133,6 @@ def posting(job: FreelanceJob) -> str:
 
 
 # --- the search, queued and run ----------------------------------------------------
-
-
-async def newest(session: AsyncSession, job_id: uuid.UUID) -> Generation | None:
-    """The posting's latest search, whoever started it."""
-    return await session.scalar(
-        select(Generation)
-        .where(Generation.input["job_id"].astext == str(job_id), Generation.kind == GenerationKind.PORTFOLIO)
-        .order_by(Generation.created_at.desc())
-        .limit(1)
-    )
 
 
 async def start(session: AsyncSession, user_id: uuid.UUID, job: FreelanceJob) -> Generation:

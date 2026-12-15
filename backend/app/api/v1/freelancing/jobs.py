@@ -8,15 +8,17 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.core.deps import CurrentUser, Session
-from app.freelancing import portfolio
+from app.freelancing import client_finder, portfolio
 from app.freelancing.services import jobs
 from app.llm.factory import get_provider
 from app.llm.provider import MissingCredentialError
+from app.models.enums import GenerationKind
 from app.models.freelancing import FreelanceJob, FreelanceSavedSearch
 from app.schemas.common import Page
 from app.schemas.freelancing import (
     CaptureIn,
     CaptureOut,
+    ClientLookupIn,
     JobCard,
     JobDetail,
     JobFilter,
@@ -25,6 +27,7 @@ from app.schemas.freelancing import (
     SavedSearchIn,
     SavedSearchOut,
 )
+from app.services.generation import LIVE, newest_for_job
 
 router = APIRouter(prefix="/jobs", tags=["freelancing: jobs"])
 
@@ -160,8 +163,8 @@ async def find_portfolio(job_id: uuid.UUID, user: CurrentUser, session: Session)
     )
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
-    running = await portfolio.newest(session, row.id)
-    if running is None or running.status not in portfolio.LIVE:
+    running = await newest_for_job(session, row.id, GenerationKind.PORTFOLIO)
+    if running is None or running.status not in LIVE:
         try:
             # Said now rather than a minute into the run.
             await get_provider(session, user.id, "heavy")
@@ -170,6 +173,31 @@ async def find_portfolio(job_id: uuid.UUID, user: CurrentUser, session: Session)
                 status_code=status.HTTP_409_CONFLICT, detail=portfolio.PROBLEMS["NO_PROVIDER_KEY"]
             ) from exc
         await portfolio.start(session, user.id, row)
+    return await jobs.detail(session, user.id, row)
+
+
+@router.post("/{job_id}/client", response_model=JobDetail)
+async def find_client(job_id: uuid.UUID, body: ClientLookupIn, user: CurrentUser, session: Session) -> JobDetail:
+    """Start finding who the posting's client is and their LinkedIn, from all its page holds.
+
+    It runs on the worker; ``client_search`` says it is running until
+    ``client_identity`` holds the answer. A lookup already running for the
+    posting, a teammate's included, is joined rather than started again.
+    """
+    row = await session.scalar(
+        select(FreelanceJob).where(FreelanceJob.id == job_id).with_for_update().execution_options(populate_existing=True)
+    )
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    running = await newest_for_job(session, row.id, GenerationKind.CLIENT_IDENTITY)
+    if running is None or running.status not in LIVE:
+        try:
+            await get_provider(session, user.id, "search")
+        except MissingCredentialError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=client_finder.PROBLEMS["NO_PROVIDER_KEY"]
+            ) from exc
+        await client_finder.start(session, user.id, row, body.page.model_dump(), body.state)
     return await jobs.detail(session, user.id, row)
 
 

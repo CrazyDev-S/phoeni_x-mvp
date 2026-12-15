@@ -262,6 +262,8 @@ UPGRADES = (
     "ALTER TABLE auto_apply ADD COLUMN IF NOT EXISTS proxy_url text",
     # 2026-12: pending_code holds an email verification code to inject into the form.
     "ALTER TABLE apply_jobs ADD COLUMN IF NOT EXISTS pending_code text",
+    # 2026-12: a posting keeps who its client is, as the last lookup found them.
+    "ALTER TABLE freelance_jobs ADD COLUMN IF NOT EXISTS client_identity jsonb",
 )
 
 

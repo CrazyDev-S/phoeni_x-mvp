@@ -28,6 +28,8 @@ from app.models.generation import Generation, GenerationEvent, LLMCall
 
 # A job is retried this many times before it is called dead.
 MAX_ATTEMPTS = 3
+# Waiting for the worker, or on it.
+LIVE = (GenerationStatus.QUEUED, GenerationStatus.RUNNING)
 
 
 def idempotency_key(*parts: Any) -> str:
@@ -79,6 +81,16 @@ async def enqueue(
     await session.flush()
     await emit(session, row.id, "phase", {"phase": "queued", "label": "Queued", "percent": 0})
     return row
+
+
+async def newest_for_job(session: AsyncSession, job_id: uuid.UUID, kind: GenerationKind) -> Generation | None:
+    """A shared posting's latest generation of ``kind``, whoever started it."""
+    return await session.scalar(
+        select(Generation)
+        .where(Generation.input["job_id"].astext == str(job_id), Generation.kind == kind)
+        .order_by(Generation.created_at.desc())
+        .limit(1)
+    )
 
 
 async def emit(

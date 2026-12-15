@@ -121,6 +121,9 @@ class FreelanceJob(PrimaryKey, Timestamps, Base):
     # {"kind", "links": [{"url", "name"}], "found_at", "found_by_id"} - see
     # ``freelancing.portfolio``. Shared like the posting; never set by a capture.
     portfolio: Mapped[dict | None] = mapped_column(JSONB)
+    # Who the client is and their LinkedIn, as the last lookup found them - see
+    # ``freelancing.client_finder``. Shared like the posting; never set by a capture.
+    client_identity: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class FreelanceJobMark(Timestamps, Base):

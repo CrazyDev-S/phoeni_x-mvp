@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import DateTime, Integer, and_, exists, func, literal, literal_column, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -18,10 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ids import uuid7
 from app.core.timezone import utc_now
-from app.freelancing import portfolio
+from app.freelancing import client_finder, portfolio
 from app.freelancing.capture import COLUMNS, extras, instant, job_url, normalize, stored_view
 from app.freelancing.countries import country_code, country_name
-from app.models.enums import FreelanceJobType, FreelanceTrackStage, GenerationStatus
+from app.models.enums import FreelanceJobType, FreelanceTrackStage, GenerationKind, GenerationStatus
 from app.models.freelancing import (
     FreelanceJob,
     FreelanceJobMark,
@@ -29,17 +30,20 @@ from app.models.freelancing import (
     FreelanceSavedSearch,
     Proposal,
 )
+from app.models.generation import Generation
 from app.schemas.freelancing import (
     CapturedJob,
     CapturedRef,
     CaptureOut,
+    ClientIdentity,
     JobCard,
     JobDetail,
     JobFilter,
     JobPortfolio,
-    PortfolioSearch,
+    SearchRun,
     Teammate,
 )
+from app.services.generation import LIVE, newest_for_job
 
 # --- registering what the extension saw -----------------------------------------------
 
@@ -337,8 +341,7 @@ async def detail(session: AsyncSession, user_id: uuid.UUID, row: FreelanceJob) -
     from app.freelancing.services.watch import display_names
 
     base = await card(session, user_id, row)
-    found = extras(row.raw)
-    portfolio, search = await portfolio_view(session, user_id, row)
+    shown = extras(row.raw)
     names = await display_names(session, {i for i in (row.captured_by_id, row.deleted_by_id) if i})
 
     def teammate(who: uuid.UUID | None) -> Teammate | None:
@@ -348,47 +351,62 @@ async def detail(session: AsyncSession, user_id: uuid.UUID, row: FreelanceJob) -
     return JobDetail(
         **base.model_dump(),
         detail_captured_at=row.detail_captured_at,
-        screening_questions=found["screening_questions"],
-        activity=found["activity"],
+        screening_questions=shown["screening_questions"],
+        activity=shown["activity"],
         posted_by=teammate(row.captured_by_id),
         deleted_at=row.deleted_at,
         deleted_by=teammate(row.deleted_by_id),
-        portfolio=portfolio,
-        portfolio_search=search,
+        **await web_finds(session, user_id, row),
     )
 
 
-async def portfolio_view(
-    session: AsyncSession, user_id: uuid.UUID, row: FreelanceJob
-) -> tuple[JobPortfolio | None, PortfolioSearch | None]:
-    """The posting's related portfolio, and a search for it running now (or this user's, failed)."""
+async def web_finds(session: AsyncSession, user_id: uuid.UUID, row: FreelanceJob) -> dict[str, Any]:
+    """What the posting's web searches found - its related portfolio and its client's
+    identity - and each search running now (or this user's own, failed)."""
     from app.freelancing.services.watch import display_names
 
-    stored = row.portfolio or None
-    finder = uuid.UUID(stored["found_by_id"]) if stored and stored.get("found_by_id") else None
-    search = await portfolio.newest(session, row.id)
-    if search is not None and not (
-        search.status in portfolio.LIVE or (search.status is GenerationStatus.FAILED and search.user_id == user_id)
-    ):
-        search = None
-    names = await display_names(session, {i for i in (finder, search.user_id if search else None) if i})
+    problems = {
+        GenerationKind.PORTFOLIO: portfolio.problem,
+        GenerationKind.CLIENT_IDENTITY: client_finder.problem,
+    }
+    searches: dict[GenerationKind, Generation] = {}
+    for kind in problems:
+        search = await newest_for_job(session, row.id, kind)
+        if search is not None and (
+            search.status in LIVE or (search.status is GenerationStatus.FAILED and search.user_id == user_id)
+        ):
+            searches[kind] = search
+
+    pieces, client = row.portfolio or None, row.client_identity or None
+
+    def finder(stored: dict | None) -> uuid.UUID | None:
+        return uuid.UUID(stored["found_by_id"]) if stored and stored.get("found_by_id") else None
+
+    people = {finder(pieces), finder(client)} | {search.user_id for search in searches.values()}
+    names = await display_names(session, {who for who in people if who})
 
     def teammate(who: uuid.UUID | None) -> Teammate | None:
         name = names.get(who) if who else None
         return Teammate(name=name, you=who == user_id) if name else None
 
-    running = search is not None and search.status in portfolio.LIVE
-    return (
-        JobPortfolio(**stored, found_by=teammate(finder)) if stored else None,
-        PortfolioSearch(
+    def run(kind: GenerationKind) -> SearchRun | None:
+        search = searches.get(kind)
+        if search is None:
+            return None
+        running = search.status in LIVE
+        return SearchRun(
             started_at=search.created_at,
             by=teammate(search.user_id),
             running=running,
-            error=None if running else portfolio.problem(search),
+            error=None if running else problems[kind](search),
         )
-        if search
-        else None,
-    )
+
+    return {
+        "portfolio": JobPortfolio(**pieces, found_by=teammate(finder(pieces))) if pieces else None,
+        "portfolio_search": run(GenerationKind.PORTFOLIO),
+        "client_identity": ClientIdentity(**client, found_by=teammate(finder(client))) if client else None,
+        "client_search": run(GenerationKind.CLIENT_IDENTITY),
+    }
 
 
 # --- this user's marks ----------------------------------------------------------------

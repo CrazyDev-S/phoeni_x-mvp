@@ -214,7 +214,7 @@ without paying again. **Find again** replaces it. A capture never touches it.
 The portal panel polls the posting every 3 s while a search runs.
 
 In the extension the list lives on the **client watch card** on Upwork
-(`upwork-watch.content/Portfolio.tsx`, under the counts). It is one row until
+(`upwork-watch.content/Portfolio.tsx`, under the client row). It is one row until
 opened, then the links to tick, copy into Upwork's form, or open. The watch
 reply (`WatchOut`) carries `portfolio` and `portfolio_search`, so the card
 needs no call of its own. The background only sends the short start POST
@@ -229,6 +229,41 @@ on the card are kept in the extension's storage per posting
 and says "Uses N portfolio links" above its button, with **Clear**. Picks keep
 the list's order and clear on **Find again**. How the writer may use them is
 under "Writing a proposal".
+
+## Who the client is
+
+**Find the client** on the watch card (`upwork-watch.content/Client.tsx`,
+under the counts) names the posting's client and finds their LinkedIn. On
+click the content script reads everything the page holds
+(`lib/client-finder.ts harvestPage`): the text with its hidden parts
+(clamped descriptions, collapsed sections, tooltips, alt text) and every link
+that leaves Upwork, hidden ones included. On a search's slide-over it reads
+only the slide-over. The background adds Upwork's whole store for the
+posting (`readUpworkJob` with `everything`), which holds facts the page never
+shows (company size and industry, timezone, past reviews), and sends both in
+one `POST /api/v1/freelancing/jobs/{id}/client` (`watch:client`).
+
+`app/freelancing/client_finder.py` turns that into one evidence document:
+the page text, its outside links, any email addresses, and the store as
+`path: value` lines with record ids dropped. It queues a `client_identity`
+generation. The worker opens up to eight of the page's outside links,
+including web addresses written in the text, and adds each page's title,
+description, emails and LinkedIn links to the evidence, since a client's own
+site usually links its LinkedIn. Then the search model (Haiku 5.5 or GPT-6
+Luna) works the clues: names, product, website, city and timezone, industry,
+and what freelancers wrote in past reviews. It returns the person who
+posted. When only the company can be named, it returns the company's top
+people instead (CTO, CFO, CEO or founder, whoever runs it), each with their
+title, then the company page.
+
+A model can write a LinkedIn address it never saw. Every address is
+normalized (`/in/` is a person, `/company/` a company page) and checked against
+the search results, the page and its linked pages. One none of them showed is
+kept with `seen: false` and shown as **Unconfirmed**. The answer (`person`,
+`company`, `summary`, `confidence`, `clues`, `linkedin`) is stored on the shared
+row (`freelance_jobs.client_identity`). Running, joining a teammate's lookup,
+errors and **Find again** work as for the related portfolio, and the watch
+reply carries `client_identity` and `client_search`.
 
 ## Upgrading a database from the job-source era
 

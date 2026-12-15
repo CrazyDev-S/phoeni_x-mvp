@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from "react";
 
-interface Teammate {
+export interface Teammate {
   name: string;
   you: boolean;
 }
@@ -27,8 +27,8 @@ export interface Portfolio {
   found_by: Teammate | null;
 }
 
-/** A search on the server's worker: running now (anyone's), or this user's that failed. */
-export interface PortfolioSearch {
+/** A web search on the server's worker: running now (anyone's), or this user's that failed. */
+export interface SearchRun {
   started_at: string;
   by: Teammate | null;
   running: boolean;

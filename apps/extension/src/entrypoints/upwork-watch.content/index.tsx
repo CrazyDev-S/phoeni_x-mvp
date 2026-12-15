@@ -9,13 +9,15 @@
  * off: a teammate relays it, so this browser asks Upwork for nothing). The
  * background does the reading and the talking; see `lib/upwork-watch.ts`.
  *
- * The card also holds the posting's related portfolio. Its search runs on the
- * server, and while it does the card beats every few seconds (alongside the
- * loop, never instead of it) to show the list the moment it lands.
+ * The card also finds who the client is (from everything this page holds) and
+ * the posting's related portfolio. Both searches run on the server, and while
+ * one does the card beats every few seconds (alongside the loop, never
+ * instead of it) to show the answer the moment it lands.
  */
 import { useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import { harvestPage } from "@/lib/client-finder";
 import { openPosting } from "@/lib/upwork";
 import type { ReadMode, TabMessage, WatchMessage, WatchReply, WatchState } from "@/lib/upwork-watch";
 
@@ -71,10 +73,11 @@ export default defineContentScript({
       followSearch();
     }
 
-    /** While the posting's portfolio search runs, a heartbeat every few seconds. */
+    /** While a search on the posting runs (portfolio or client), a heartbeat every few seconds. */
     function followSearch() {
       clearTimeout(searchTimer);
-      if (!state?.portfolio_search?.running) return;
+      const running = [state?.portfolio_search, state?.client_search].some((s) => s?.running);
+      if (!running) return;
       searchTimer = ctx.setTimeout(async () => {
         const mine = key;
         if (!mine) return;
@@ -87,6 +90,14 @@ export default defineContentScript({
       const mine = key;
       if (!mine || !state) return;
       const reply = await send({ type: "watch:portfolio", key: mine, url: location.href, jobId: state.job_id });
+      if (key === mine) apply(reply);
+    }
+
+    async function findClient() {
+      const mine = key;
+      if (!mine || !state) return;
+      const page = harvestPage(document, mine);
+      const reply = await send({ type: "watch:client", key: mine, url: location.href, jobId: state.job_id, page });
       if (key === mine) apply(reply);
     }
 
@@ -135,7 +146,14 @@ export default defineContentScript({
 
     function App() {
       const current = useSyncExternalStore(subscribe, () => view);
-      return current ? <Card view={current} onNotify={setNotify} onFindPortfolio={findPortfolio} /> : null;
+      return current ? (
+        <Card
+          view={current}
+          onNotify={setNotify}
+          onFindPortfolio={findPortfolio}
+          onFindClient={findClient}
+        />
+      ) : null;
     }
 
     const ui = await createShadowRootUi<Root>(ctx, {
