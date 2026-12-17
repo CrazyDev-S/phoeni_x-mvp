@@ -34,6 +34,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { UpworkLink } from "@/components/upwork-browser/open-upwork";
 import { request } from "@/lib/api";
 import {
   applyUrl,
@@ -168,9 +169,9 @@ function Act({
       <TooltipTrigger asChild>
         {href ? (
           <Button asChild size="icon-sm" variant="ghost" className={cn("text-muted-foreground", className)}>
-            <a href={href} target="_blank" rel="noreferrer" aria-label={label}>
+            <UpworkLink href={href} aria-label={label}>
               {children}
-            </a>
+            </UpworkLink>
           </Button>
         ) : (
           <Button
@@ -429,11 +430,11 @@ export function JobPanel({
                   onOpenChange={(open) => setPortfolioFor(open ? jobId : null)}
                 />
                 <Button asChild variant="outline" className="group/apply">
-                  <a href={applyUrl(job.upwork_id)} target="_blank" rel="noreferrer">
+                  <UpworkLink href={applyUrl(job.upwork_id)}>
                     <Send className="text-brand transition-transform duration-200 group-hover/apply:translate-x-0.5 group-hover/apply:-translate-y-0.5 group-hover/apply:-rotate-6 motion-reduce:transition-none" />
                     Apply on Upwork
                     <ArrowUpRight className="text-muted-foreground" />
-                  </a>
+                  </UpworkLink>
                 </Button>
               </div>
               {portfolioFor === jobId && (

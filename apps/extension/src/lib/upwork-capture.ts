@@ -7,7 +7,7 @@
  */
 import { getSettings } from "./api";
 import { UPWORK_PAUSED_KEY, UPWORK_STATS_KEY, UPWORK_TAB_PREFIX } from "./constants";
-import type { CapturedJob } from "./upwork";
+import type { CapturedJob } from "@phoenix/upwork-page";
 
 export interface CaptureMessage {
   type: "upwork:capture";

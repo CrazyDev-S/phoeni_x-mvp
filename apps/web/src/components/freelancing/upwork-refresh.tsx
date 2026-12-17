@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { openUpwork } from "@/components/upwork-browser/open-upwork";
 import { checkUpwork, type UpworkCheckOutcome } from "@/lib/extension-bridge";
 import { cn } from "@/lib/utils";
 
@@ -51,7 +52,7 @@ export function UpworkRefresh({ onRefresh }: { onRefresh: () => Promise<unknown>
     } else if (!lists) {
       toast("No Upwork search open", {
         description: "Open a search or your feed on Upwork. PhoeniX refreshes it every 5 minutes.",
-        action: { label: "Open Upwork", onClick: () => window.open(UPWORK_FIND_WORK, "_blank", "noopener,noreferrer") },
+        action: { label: "Open Upwork", onClick: () => openUpwork(UPWORK_FIND_WORK) },
       });
     } else if (failed === lists) {
       toast.error("Upwork did not come back", {

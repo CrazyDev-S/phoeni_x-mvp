@@ -5,7 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { api, ApiError } from "@/lib/api";
-import { isApplyPage } from "@/lib/upwork";
+import { isApplyPage } from "@phoenix/upwork-page";
 import type { UpworkTabState } from "@/lib/upwork-capture";
 import { cn } from "@/lib/utils";
 import { Section } from "../../chrome-shell";

@@ -7,6 +7,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import type { Tone } from "@/components/status-badge";
+import type { ClientIdentity } from "@/lib/client-finder";
 
 // --- The shared job list ---------------------------------------------------------------
 
@@ -251,6 +252,10 @@ export interface JobDetail extends JobCard {
   portfolio: JobPortfolio | null;
   /** A search for it on the server's worker, running now (anyone's) or this user's that failed. */
   portfolio_search: PortfolioSearch | null;
+  /** Who the client is and every way to reach them, last found by anyone; null until someone looks. */
+  client_identity?: ClientIdentity | null;
+  /** That lookup on the server's worker, running now (anyone's) or this user's that failed. */
+  client_search?: PortfolioSearch | null;
 }
 
 /** A live product like the posting's: another company's, cited as an example, never as the freelancer's work. */

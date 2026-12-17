@@ -19,6 +19,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { UpworkLink } from "@/components/upwork-browser/open-upwork";
 import { request } from "@/lib/api";
 import {
   formatBudget,
@@ -291,9 +292,9 @@ function Row({
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button asChild size="icon-xs" variant="ghost" className="text-muted-foreground size-7">
-                    <a href={job.url} target="_blank" rel="noreferrer" aria-label="Open on Upwork">
+                    <UpworkLink href={job.url} aria-label="Open on Upwork">
                       <ExternalLink className="size-4" />
-                    </a>
+                    </UpworkLink>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>Open on Upwork</TooltipContent>

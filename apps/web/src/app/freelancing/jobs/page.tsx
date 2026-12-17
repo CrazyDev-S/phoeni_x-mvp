@@ -28,6 +28,7 @@ import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UpworkLink } from "@/components/upwork-browser/open-upwork";
 import { useDebounced } from "@/hooks/use-debounced";
 import { request } from "@/lib/api";
 import {
@@ -424,10 +425,10 @@ function Jobs() {
                           </Link>
                         </Button>
                         <Button asChild size="sm" variant="outline">
-                          <a href="https://www.upwork.com/nx/find-work/" target="_blank" rel="noreferrer">
+                          <UpworkLink href="https://www.upwork.com/nx/find-work/">
                             <ExternalLink />
                             Open Upwork
-                          </a>
+                          </UpworkLink>
                         </Button>
                       </div>
                     }

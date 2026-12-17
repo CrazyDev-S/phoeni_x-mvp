@@ -1,0 +1,9 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "upwork",
+  "description": "Upwork's own pages, in the Upwork browser, may tell the portal what they show. Nothing else, and no other site.",
+  "local": false,
+  "webviews": ["page-upwork-*"],
+  "remote": { "urls": ["https://www.upwork.com/*"] },
+  "permissions": ["allow-page-report"]
+}

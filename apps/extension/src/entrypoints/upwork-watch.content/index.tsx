@@ -17,8 +17,7 @@
 import { useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { harvestPage } from "@/lib/client-finder";
-import { openPosting } from "@/lib/upwork";
+import { harvestPage, openPosting } from "@phoenix/upwork-page";
 import type { ReadMode, TabMessage, WatchMessage, WatchReply, WatchState } from "@/lib/upwork-watch";
 
 import { Card, type View } from "./Card";

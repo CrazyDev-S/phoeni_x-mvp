@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { openUpwork } from "@/components/upwork-browser/open-upwork";
 import { request } from "@/lib/api";
 import { alertHeadline, timeAgo, type TeamAlert, type TeamAlertFeed } from "@/lib/freelancing";
 
@@ -74,7 +75,7 @@ function announce(alert: TeamAlert) {
     icon: alert.kind === "client_viewed" ? <Eye className="text-brand size-4" /> : <UsersRound className="text-brand size-4" />,
     duration: 12_000,
     action: alert.url
-      ? { label: "Open on Upwork", onClick: () => window.open(alert.url!, "_blank", "noreferrer") }
+      ? { label: "Open on Upwork", onClick: () => openUpwork(alert.url!) }
       : undefined,
   });
 }

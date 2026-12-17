@@ -30,6 +30,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { UpworkLink } from "@/components/upwork-browser/open-upwork";
 import { request } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import {
@@ -153,10 +154,10 @@ function TrackDetailView({ id, onClose, onSchedule }: { id: string; onClose: () 
           </Button>
           {data.job.url && (
             <Button asChild size="sm" variant="outline">
-              <a href={data.job.url} target="_blank" rel="noreferrer">
+              <UpworkLink href={data.job.url}>
                 <ExternalLink />
                 Upwork
-              </a>
+              </UpworkLink>
             </Button>
           )}
           {data.proposal ? (

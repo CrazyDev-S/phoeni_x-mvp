@@ -18,11 +18,11 @@
  * server's worker: starting it is one POST, and the card's heartbeats show it
  * until the answer lands.
  */
+import { jobKey, openPosting, readUpworkJob, type PageHarvest } from "@phoenix/upwork-page";
+
 import { api, ApiError } from "./api";
-import type { ClientIdentity, PageHarvest } from "./client-finder";
+import type { ClientIdentity } from "./client-finder";
 import type { Portfolio, SearchRun } from "./portfolio";
-import { jobKey, openPosting } from "./upwork";
-import { readUpworkJob } from "./upwork-store";
 
 export interface Watcher {
   name: string;

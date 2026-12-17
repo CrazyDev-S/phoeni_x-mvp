@@ -13,7 +13,7 @@
  */
 import type { CaptureMessage, CaptureReply } from "@/lib/upwork-capture";
 import { TOKEN_KEY, UPWORK_CHECK_MS, UPWORK_PAUSED_KEY } from "@/lib/constants";
-import { fingerprint, harvest, openPosting, readsJobs, type CapturedJob } from "@/lib/upwork";
+import { fingerprint, harvest, openPosting, readsJobs, type CapturedJob } from "@phoenix/upwork-page";
 
 declare global {
   interface Window {

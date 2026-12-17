@@ -11,7 +11,7 @@ import {
   UPWORK_STATS_KEY,
   UPWORK_TAB_PREFIX,
 } from "@/lib/constants";
-import { postingIn } from "@/lib/upwork";
+import { postingIn } from "@phoenix/upwork-page";
 import { emptyStats, type UpworkStats, type UpworkTabState } from "@/lib/upwork-capture";
 import { cn } from "@/lib/utils";
 import { Section } from "../chrome-shell";

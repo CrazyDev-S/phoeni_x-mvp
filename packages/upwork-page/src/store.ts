@@ -4,13 +4,13 @@
  * Upwork renders a posting from a Vue store (`jobDetails`): exact proposal and
  * interview counts, and `lastBuyerActivity` - the moment its client was last
  * on the posting. That store lives in the page's JS, so `readUpworkJob` runs in
- * the MAIN world: the one place in the extension that does, because the
- * ISOLATED world cannot see page globals. It reads, packs the posting and its
- * client, and returns; it never writes to the page.
+ * the page's own world: the extension's MAIN world (the ISOLATED world cannot
+ * see page globals), or the desktop app's Upwork browser. It reads, packs the
+ * posting and its client, and returns; it never writes to the page.
  *
  * What the store *means* is the backend's business (`app.freelancing.capture`,
  * the "store" view): this file only finds it, so an Upwork rename is a server
- * fix, not a release. The text harvest of listings lives in `./upwork`.
+ * fix, not a release. The text harvest of listings lives in `./listings`.
  */
 
 /**
@@ -23,8 +23,9 @@
  * how a background refresh sees what changed since the page loaded; the frame
  * is removed as soon as it has been read.
  *
- * Injected through `chrome.scripting.executeScript({ world: "MAIN" })`, so it
- * must be self-contained: no imports, no closure, nothing from module scope.
+ * Run from its source text (`chrome.scripting.executeScript({ world: "MAIN" })`,
+ * or the desktop app's `readersSource`), so it must be self-contained: no
+ * imports, no closure, nothing from module scope.
  */
 export function readUpworkJob(
   key: string,

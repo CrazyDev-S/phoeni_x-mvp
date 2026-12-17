@@ -30,6 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { UpworkLink } from "@/components/upwork-browser/open-upwork";
 import { request } from "@/lib/api";
 import {
   describeEngine,
@@ -439,15 +440,13 @@ function ProposalEditor({ id }: { id: string }) {
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-[13px] leading-snug font-semibold">{job.title}</h2>
                   {job.url && (
-                    <a
+                    <UpworkLink
                       href={job.url}
-                      target="_blank"
-                      rel="noreferrer"
                       aria-label="Open the posting on Upwork"
                       className="text-muted-foreground hover:text-foreground shrink-0"
                     >
                       <ExternalLink className="size-3.5" />
-                    </a>
+                    </UpworkLink>
                   )}
                 </div>
                 {posted && <p className="text-muted-foreground text-xs">{posted}</p>}

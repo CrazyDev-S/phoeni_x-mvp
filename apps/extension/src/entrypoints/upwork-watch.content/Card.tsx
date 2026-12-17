@@ -1,7 +1,7 @@
 import { ArrowUpRight, Bell, BellOff, ChevronDown, LoaderCircle, RefreshCw, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { applyUrl } from "@/lib/upwork";
+import { applyUrl } from "@phoenix/upwork-page";
 import type { Watcher, WatchState } from "@/lib/upwork-watch";
 
 import { Client } from "./Client";

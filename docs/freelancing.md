@@ -15,7 +15,7 @@ left open every 5 minutes (below), as the user would with F5.
 
 | Piece | File | Does |
 |---|---|---|
-| Harvester | `apps/extension/src/lib/upwork.ts` | Finds each posting on the page and lifts it as it is shown |
+| Harvester | `packages/upwork-page/src/listings.ts` (shared with the desktop app) | Finds each posting on the page and lifts it as it is shown |
 | Content script | `apps/extension/src/entrypoints/upwork.content.ts` | Runs on `www.upwork.com`, panel open or not; re-reads when the page changes, and refreshes a list left open every 5 min |
 | Background | `apps/extension/src/lib/upwork-capture.ts` | Posts captures to the API; keeps today's tally and what each tab holds |
 | Panel | `apps/extension/src/entrypoints/sidepanel/tabs/Upwork.tsx` | Collecting / paused, this page's postings, the next check, today's count, recent captures |
@@ -235,7 +235,7 @@ under "Writing a proposal".
 **Find the client** on the watch card (`upwork-watch.content/Client.tsx`,
 under the counts) names the posting's client and finds their LinkedIn. On
 click the content script reads everything the page holds
-(`lib/client-finder.ts harvestPage`): the text with its hidden parts
+(`harvestPage` in `packages/upwork-page/src/page-text.ts`): the text with its hidden parts
 (clamped descriptions, collapsed sections, tooltips, alt text) and every link
 that leaves Upwork, hidden ones included. On a search's slide-over it reads
 only the slide-over. The background adds Upwork's whole store for the
@@ -632,7 +632,7 @@ While a posting is open on Upwork (its own page, or the slide-over a search
 opens), the extension watches its client and tells the team the moment the
 client comes back to the posting or starts interviewing.
 
-- **Reading.** `apps/extension/src/lib/upwork-store.ts` reads Upwork's own
+- **Reading.** `packages/upwork-page/src/store.ts` reads Upwork's own
   job-details store in the page (the one MAIN-world script in the extension) and
   sends `{job, buyer, sands}` as a `store` capture. The backend reads it in
   `capture.read_state`: exact proposal and interview counts, and
@@ -668,3 +668,12 @@ client comes back to the posting or starts interviewing.
 | `PATCH /api/v1/freelancing/watches/{job_id}` | `{notify}`: this user's alerts for the posting |
 | `DELETE /api/v1/freelancing/watches/{job_id}` | The posting is no longer open in this browser |
 | `GET /api/v1/freelancing/alerts?after=&limit=` | The team feed, newest first, with a `cursor` for the next poll |
+
+## In the desktop app
+
+The desktop app has its own Upwork browser (Freelancing → Upwork; see
+`docs/desktop.md`). Its pages run the extension's readers from
+`packages/upwork-page`, so a posting gets in the same way, and its side bar
+offers the watch card's tools on the same endpoints: client watch, client
+finder, related portfolio, and the proposal and email writer. A per-job tool
+added to the watch card belongs in `components/upwork-browser/` too.

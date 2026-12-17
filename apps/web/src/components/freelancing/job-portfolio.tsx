@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, FolderSearch, Globe, RotateCw, Smartphone } from "lucide-react";
+import { ChevronUp, ExternalLink, FolderSearch, Globe, RotateCw, Smartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
@@ -119,11 +119,16 @@ export function PortfolioList({
   search,
   picked,
   onPick,
+  className,
+  onClose,
 }: {
   job: JobDetail;
   search: PortfolioSearch;
   picked: PortfolioLink[];
   onPick: (next: PortfolioLink[]) => void;
+  className?: string;
+  /** Given where the list folds away, as in the Upwork browser's side bar. */
+  onClose?: () => void;
 }) {
   const portfolio = job.portfolio;
   const elapsed = useElapsed(search.since, search.finding);
@@ -135,8 +140,8 @@ export function PortfolioList({
     onPick(links.filter((l) => (l.url === link.url ? !isPicked(l) : isPicked(l))));
 
   return (
-    <Panel className="animate-in fade-in-0 slide-in-from-top-1 duration-200">
-      <PanelHead title="Related portfolio" count={links.length || undefined}>
+    <Panel className={cn("animate-in fade-in-0 slide-in-from-top-1 duration-200", className)}>
+      <PanelHead title="Related portfolio" count={links.length || undefined} className="flex-wrap">
         {picked.length > 0 && (
           <span className="text-brand flex items-center gap-1 text-[11px] font-semibold">
             {picked.length} picked for your draft
@@ -164,6 +169,11 @@ export function PortfolioList({
           </Button>
         )}
         {links.length > 0 && <CopyButton text={links.map((l) => l.url).join("\n")} label="Copy all" />}
+        {onClose && (
+          <Button size="icon-xs" variant="ghost" onClick={onClose} aria-label="Fold away" title="Fold away" className="text-muted-foreground">
+            <ChevronUp />
+          </Button>
+        )}
       </PanelHead>
 
       {search.error && (
