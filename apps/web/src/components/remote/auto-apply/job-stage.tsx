@@ -21,10 +21,10 @@ import { request } from "@/lib/api";
 import { tailoredPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-/** A posting fills the window below the job's own lines, as a tab would. */
-const TALL = "h-[max(400px,calc(100svh-13.5rem))]";
+/** A posting fills the window below the job's own lines, as a tab would, less what sits above them (`--above`, the proxy bar in the app). */
+const TALL = "h-[max(400px,calc(100svh_-_13.5rem_-_var(--above,0px)))]";
 /** Less the line saying what is wrong. */
-const TALL_UNDER_NOTICE = "h-[max(400px,calc(100svh-16.75rem))]";
+const TALL_UNDER_NOTICE = "h-[max(400px,calc(100svh_-_16.75rem_-_var(--above,0px)))]";
 
 /**
  * One job: its browser while it runs, its questions when it is stuck, its result after.

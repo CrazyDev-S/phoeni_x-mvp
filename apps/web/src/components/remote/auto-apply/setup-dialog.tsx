@@ -13,7 +13,11 @@ import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { AUTO_APPLY_KEY, autoApply, type AutoApply } from "@/lib/auto-apply";
 
-/** Where to look, for which jobs, and how many to apply to a day. */
+/**
+ * Where to look, for which jobs, and how many to apply to a day. On a wide
+ * screen it opens over the job list, beside the job's page rather than on it,
+ * so the page stays in sight while this changes what happens on it.
+ */
 export function SetupDialog({
   data,
   open,
@@ -46,7 +50,7 @@ export function SetupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl lg:left-4 lg:translate-x-0">
         <DialogHeader>
           <DialogTitle>Where to apply</DialogTitle>
         </DialogHeader>

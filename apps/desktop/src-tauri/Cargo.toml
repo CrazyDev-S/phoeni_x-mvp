@@ -10,13 +10,16 @@ tauri-build = "2.8"
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 percent-encoding = "2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # "unstable" is what lets one window hold a second browser (src/pages.rs).
 tauri = { version = "2.13", features = ["unstable"] }
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
 tauri-plugin-window-state = "2.5"
-tokio = { version = "1", features = ["macros", "net", "sync", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "sync", "time"] }
+# An HTTPS proxy is reached over TLS (src/proxy.rs).
+tokio-native-tls = "0.3"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 # The extension's line below VPN layers on Windows (src/winsock.rs).

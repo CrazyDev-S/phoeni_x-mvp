@@ -27,7 +27,7 @@ function Chip({
         "inline-flex shrink-0 items-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/40 [&_svg]:size-3 [&_svg]:shrink-0",
         size === "default" ? "h-7 px-2.5 text-xs" : "h-6 px-2 text-xs",
         "border border-border bg-card text-foreground/80 hover:bg-muted",
-        "data-active:border-primary data-active:bg-primary data-active:text-primary-foreground",
+        "data-active:border-primary data-active:bg-primary data-active:text-primary-foreground data-active:hover:bg-primary/90",
         className,
       )}
       {...props}

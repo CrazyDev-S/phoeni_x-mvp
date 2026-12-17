@@ -22,7 +22,7 @@ const SWITCH: { id: PortalId; Icon: typeof Globe }[] = [
  */
 export function TopBar({ portal }: { portal: PortalId | null }) {
   return (
-    <header className="bg-card sticky top-0 z-20 flex h-11 shrink-0 items-center gap-3 border-b px-3 md:px-4">
+    <header data-top-bar className="bg-card sticky top-0 z-20 flex h-11 shrink-0 items-center gap-3 border-b px-3 md:px-4">
       <Link
         href={portal ? PORTALS[portal].path : "/"}
         aria-label="PhoeniX home"

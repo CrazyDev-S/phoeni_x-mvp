@@ -1,7 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The app's own commands need no entry; its pages also listen for the extension's replies.",
+  "description": "The portal: the app's own commands, and listening for the extension's replies and its pages' news.",
   "webviews": ["main"],
-  "permissions": ["core:event:default"]
+  "permissions": [
+    "core:event:default",
+    "allow-extension-send",
+    "allow-save-download",
+    "allow-reveal-file",
+    "allow-page-open",
+    "allow-page-place",
+    "allow-page-go",
+    "allow-page-back",
+    "allow-page-forward",
+    "allow-page-reload",
+    "allow-page-eval",
+    "allow-page-close",
+    "allow-proxy-use",
+    "allow-proxy-test"
+  ]
 }

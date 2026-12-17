@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, Radar, RefreshCw, Rocket, Square } from "lucide-react";
 import { useState } from "react";
 
+import { ProxyBar } from "@/components/desktop/proxy-bar";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHero } from "@/components/page-hero";
@@ -18,11 +19,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { AUTO_APPLY_KEY, autoApply, type AutoApply } from "@/lib/auto-apply";
+import { useDesktop } from "@/lib/desktop";
 
 export default function AutoApplyPage() {
   const client = useQueryClient();
   const [picked, setPicked] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
+  const desktop = useDesktop();
   const { data, error } = useQuery({
     queryKey: AUTO_APPLY_KEY,
     queryFn: autoApply.get,
@@ -116,11 +119,13 @@ export default function AutoApplyPage() {
           </>
         }
       />
+      {/* The pages here are live in the app: their way out sits on top, to change at any moment. */}
+      {desktop && <ProxyBar />}
       {problem && <ErrorAlert>{problem.message}</ErrorAlert>}
 
       {job ? (
         <div className="grid items-start gap-3 lg:grid-cols-[22rem_minmax(0,1fr)]">
-          <Panel className="max-h-[calc(100svh-7.5rem)] overflow-y-auto">
+          <Panel className="max-h-[calc(100svh_-_7.5rem_-_var(--above,0px))] overflow-y-auto">
             <JobQueue
               jobs={data.jobs}
               selected={job.id}

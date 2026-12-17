@@ -50,7 +50,7 @@ After the logo changes: `npm run icons -w @phoenix/desktop`.
 | --- | --- | --- |
 | Server address | Built in (`NEXT_PUBLIC_API_URL`) | Starts from that; changed in Settings, or on the screen shown when nothing answers at launch |
 | Downloads | The browser's | Saved to Downloads, with "Show file" |
-| Links out | New tab | The default browser |
+| Links out | New tab | Never out of the app: the portal's own pages at their route, Upwork's in the Upwork browser, any other site as a page in place of the portal's (`lib/in-app.ts`, `open_link` in `main.rs`); mail in the mail app |
 | A job posting in Auto apply | A picture taken by the server, as most sites refuse to be framed | The site's own page, live, from this computer |
 | The extension | Window messages, `portal-bridge.content.ts` | The extension connects to `ws://127.0.0.1:47615`, `lib/desktop-link.ts` and `src-tauri/src/bridge.rs` |
 
@@ -70,12 +70,86 @@ site inside the window. It is a second browser laid over a part of the portal's
 page, not a frame, so a site cannot refuse it. Three things follow:
 
 - It covers whatever the portal draws there. `placeIn` in `lib/web-page.ts` looks
-  once a frame and hides it while a dialog, menu or notice is in front.
-- It is a stranger. Tauri refuses it every command, the app's own included. Never
-  add a capability with a `remote` address, and keep the one there is on
-  `"webviews": ["main"]`.
+  once a frame for a dialog, menu or notice in front of it, and shrinks the page
+  to the largest part left clear, so the page stays in sight while the user works
+  beside it. It never hides for a menu that is open elsewhere: Radix turns off
+  the pointer for the whole portal while one is open, and a plain
+  `elementFromPoint` then misses the page and reads it as covered. Dialogs that
+  sit beside such a page open over the job list instead (Auto apply's "Where to
+  apply").
+- It is a stranger. Tauri refuses it every command, the app's own included. Keep
+  `capabilities/default.json` on `"webviews": ["main"]`. The one capability with a
+  `remote` address is `capabilities/upwork.json`, below: it grants `page_report`
+  and nothing else, only to the Upwork browser's pages on `https://www.upwork.com`.
+  Every command is listed in `build.rs` (`AppManifest::commands`), so each one
+  needs its `allow-…` permission; add a new command to both.
 - Two browsers in one window need Tauri's `unstable` feature. `get_webview_window`
   then finds nothing while a page is open: use `get_window`.
+
+## The Upwork browser
+
+Freelancing → **Upwork** (`/freelancing/upwork`, in the app's sidebar only)
+shows Upwork in tabs, as an editor shows files, with the extension's per-job
+tools in a side bar. Every "Open on Upwork" and "Apply" in the portal opens
+there in the app (`components/upwork-browser/open-upwork.tsx`), and in a new
+browser tab on the website, as before.
+
+- **One sign-in.** Its pages share a browser profile of their own
+  (`page_open` with `profile: "upwork"`, kept in the app's data folder under
+  `browsers/upwork`), signed in once and kept between runs, apart from every
+  other page the app shows. A Google sign-in popup may not work there: sign in
+  with Upwork's own email and password.
+- **Tabs.** `lib/upwork-browser/browser.ts` keeps the tabs (saved in this
+  computer's storage), one live page per opened tab, hidden while another is
+  shown or the person is elsewhere in the portal, so pages and watches go on
+  in the background. Links that ask for a new tab open a tab (`tabs: true`,
+  `page-new-tab`); links off Upwork open in the app's page view
+  (`lib/in-app.ts`), as every link out does. Ctrl+W, T,
+  Tab and Shift+Tab work in the portal and inside the page; Ctrl+L, from the
+  portal, goes to the address.
+- **A proxy, if wanted.** Optional: the tabs go Direct until a proxy is chosen
+  in the proxy bar above them (the same list and choice as Auto apply's,
+  `lib/proxy.ts`), and then all go through it. From one proxy to another the
+  relay moves them at once; between Direct and a proxy each tab's page opens
+  again where it was, as a webview's way out is fixed when it opens. Proxied
+  pages sign in apart (`browsers/upwork-proxied`), so a session made through
+  the proxy never goes out from this computer's own address.
+- **The page's agent.** Every page runs `lib/upwork-browser/agent.ts` before
+  Upwork's own scripts. On `www.upwork.com` only, it reads the page with the
+  extension's own readers (`packages/upwork-page`, shared with the extension)
+  and reports through `page_report`: the postings it shows (captured into the
+  shared list as the extension does, and a list refreshed every 5 minutes),
+  shortcuts, and answers to the portal's questions (`page_eval`), such as
+  Upwork's job store for the client watch and the page text for the client
+  finder.
+- **The side bar** (`components/upwork-browser/side-bar.tsx`) shows, on a job's
+  page or its proposal form: the client watch (the same `/watches` heartbeat
+  and alerts as the extension, toasts in the portal), the client finder,
+  related portfolio and the proposal and email writer, one open at a time. On
+  a list it shows what the list put in the shared list.
+
+## A proxy for those pages
+
+Auto apply has a Proxy bar at the top, in the app only: Direct, or one of the
+user's servers, one click apart, with the address sites see through it. The list
+is written as the SmartProxy extension writes it, so its export pastes in:
+
+```
+[SmartProxy Servers]
+host:port [HTTP|HTTPS|SOCKS4|SOCKS5] [Name] [Username] [Password]
+```
+
+All after `host:port` may be left off (HTTP, named `host:port`). It is kept in
+this computer's storage (`lib/proxy.ts`), never sent to the server.
+
+A webview takes only an `http://` or `socks5://` proxy, without a sign-in, and
+fixes it when its browser starts. So a proxied page goes to a relay on 127.0.0.1
+(`src-tauri/src/proxy.rs`), which goes through the chosen proxy with any of the
+four protocols, signed in. Changing proxy cuts the relay's open lines, and the
+page reloads through the new one without opening again; Direct and back opens it
+again, as its own browser (`browsers/proxied`). On Windows the relay's sockets are
+made like the extension's line, below VPN layers. Not on macOS: its webview needs
+macOS 14 and a build feature for a proxy, and would ignore it silently otherwise.
 
 ## Rules for pages
 
