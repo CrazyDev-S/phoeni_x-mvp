@@ -1,5 +1,4 @@
 import {
-  AppWindow,
   Briefcase,
   CalendarDays,
   FileSignature,
@@ -28,8 +27,6 @@ export interface NavItem {
   exact?: boolean;
   /** A short trailing word, for a page that exists but is not built yet. */
   badge?: string;
-  /** Only in the desktop app: the page needs the app's own browser. */
-  desktopOnly?: boolean;
 }
 
 export interface NavSection {
@@ -42,7 +39,6 @@ const WORKSPACE: Record<PortalId, NavItem[]> = {
   freelancing: [
     { href: portalPath("freelancing"), label: "Overview", Icon: LayoutDashboard, exact: true },
     { href: portalPath("freelancing", "jobs"), label: "Jobs", Icon: Search },
-    { href: portalPath("freelancing", "upwork"), label: "Upwork", Icon: AppWindow, desktopOnly: true },
     { href: portalPath("freelancing", "proposals"), label: "Proposals", Icon: FileSignature },
     { href: portalPath("freelancing", "tracking"), label: "Pipeline", Icon: KanbanSquare },
     { href: portalPath("freelancing", "profile"), label: "Profile", Icon: UserRound },

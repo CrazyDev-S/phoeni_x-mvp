@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Pencil, RotateCw, Shield } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
 import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,6 @@ const FORMAT = "[SmartProxy Servers]\nhost:port [SOCKS5] [Name] [Username] [Pass
  * opens in place, never over the page it changes.
  */
 export function ProxyBar() {
-  const bar = useRef<HTMLDivElement>(null);
   const settings = useProxySettings();
   const active = activeProxy(settings);
   const [editing, setEditing] = useState(false);
@@ -44,21 +43,6 @@ export function ProxyBar() {
     staleTime: 5 * 60_000,
     retry: false,
   });
-
-  // The page below is sized to the window: it makes room for this bar, at
-  // whatever height the bar is, the gap after it (space-y-3) included.
-  useEffect(() => {
-    const el = bar.current;
-    const page = el?.parentElement;
-    if (!el || !page) return;
-    const measure = () => page.style.setProperty("--above", `${el.offsetHeight + 12}px`);
-    const watching = new ResizeObserver(measure);
-    watching.observe(el);
-    return () => {
-      watching.disconnect();
-      page.style.removeProperty("--above");
-    };
-  }, []);
 
   const choose = async (name: string | null) => {
     if (name === settings.active || switching) return;
@@ -74,7 +58,7 @@ export function ProxyBar() {
   };
 
   return (
-    <Panel ref={bar} className="px-3 py-1.5">
+    <Panel className="px-3 py-1.5">
       <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="flex items-center gap-1.5 text-xs font-semibold">
           <Shield className={cn("size-3.5 transition-colors", active ? "text-primary" : "text-muted-foreground")} />

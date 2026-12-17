@@ -3,6 +3,7 @@
 import {
   BriefcaseBusiness,
   Globe,
+  LayoutList,
   LogIn,
   PanelRightClose,
   PanelRightOpen,
@@ -37,9 +38,16 @@ const MARK: Record<TabKind, LucideIcon> = {
   page: Globe,
 };
 
+// One look for every tab, the job list's included.
+const TAB =
+  "relative flex shrink-0 cursor-default items-center gap-1.5 border-r text-[12.5px] outline-none select-none focus-visible:ring-ring/40 focus-visible:ring-2 focus-visible:ring-inset";
+const SHOWN = "bg-card text-foreground before:bg-brand before:absolute before:inset-x-0 before:top-0 before:h-0.5";
+const HIDDEN = "text-muted-foreground hover:bg-card/60 hover:text-foreground";
+
 /**
- * The Upwork browser's tabs, as an editor's: click to show, middle-click or ×
- * to close, drag to reorder, right-click for the rest. A posting's tab pulses
+ * The Jobs page's tabs, as an editor's: the job list first, always there,
+ * then every Upwork page opened from it. Click to show, middle-click or × to
+ * close, drag to reorder, right-click for the rest. A posting's tab pulses
  * while its client is on the posting.
  */
 export function TabStrip({
@@ -63,16 +71,17 @@ export function TabStrip({
   }, [activeId, tabs.length]);
 
   return (
-    <div className="bg-muted/50 flex h-9 shrink-0 items-stretch border-b">
+    <div className="bg-muted/50 flex h-9 shrink-0 items-stretch overflow-hidden rounded-lg border">
       <div
         ref={strip}
         role="tablist"
-        aria-label="Upwork tabs"
+        aria-label="Job tabs"
         className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none]"
         onWheel={(event) => {
           if (strip.current && Math.abs(event.deltaY) > Math.abs(event.deltaX)) strip.current.scrollLeft += event.deltaY;
         }}
       >
+        <JobsTab shown={activeId === null} />
         {tabs.map((tab, index) => (
           <Tab
             key={tab.id}
@@ -94,19 +103,39 @@ export function TabStrip({
           <Plus className="size-4" />
         </button>
       </div>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        onClick={onToggleSide}
-        title={sideOpen ? "Hide the job tools" : "Show the job tools"}
-        aria-label={sideOpen ? "Hide the job tools" : "Show the job tools"}
-        aria-pressed={sideOpen}
-        className="text-muted-foreground m-0.5 self-center"
-      >
-        {sideOpen ? <PanelRightClose /> : <PanelRightOpen />}
-      </Button>
+      {activeId !== null && (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          onClick={onToggleSide}
+          title={sideOpen ? "Hide the job tools" : "Show the job tools"}
+          aria-label={sideOpen ? "Hide the job tools" : "Show the job tools"}
+          aria-pressed={sideOpen}
+          className="text-muted-foreground m-0.5 self-center"
+        >
+          {sideOpen ? <PanelRightClose /> : <PanelRightOpen />}
+        </Button>
+      )}
 
       {menu && <TabMenu {...menu} onClose={() => setMenu(null)} />}
+    </div>
+  );
+}
+
+/** The job list: the first tab, never closed or moved. */
+function JobsTab({ shown }: { shown: boolean }) {
+  return (
+    <div
+      role="tab"
+      aria-selected={shown}
+      data-active={shown}
+      tabIndex={shown ? 0 : -1}
+      title="Your job list"
+      onClick={() => upworkBrowser.activate(null)}
+      className={cn(TAB, "px-3.5 font-medium", shown ? SHOWN : HIDDEN)}
+    >
+      <LayoutList className={cn("size-3.5 shrink-0", shown && "text-brand")} />
+      Jobs
     </div>
   );
 }
@@ -156,11 +185,9 @@ function Tab({
         if (event.key === "Delete") upworkBrowser.close(tab.id);
       }}
       className={cn(
-        "group/tab animate-in fade-in-0 slide-in-from-top-1 relative flex max-w-56 min-w-28 shrink-0 cursor-default items-center gap-1.5 border-r pr-1 pl-3 text-[12.5px] duration-150 outline-none select-none",
-        "focus-visible:ring-ring/40 focus-visible:ring-2 focus-visible:ring-inset",
-        active
-          ? "bg-card text-foreground before:bg-brand -mb-px before:absolute before:inset-x-0 before:top-0 before:h-0.5"
-          : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+        TAB,
+        "group/tab animate-in fade-in-0 slide-in-from-top-1 max-w-56 min-w-28 pr-1 pl-3 duration-150",
+        active ? SHOWN : HIDDEN,
       )}
     >
       {tab.loading ? (

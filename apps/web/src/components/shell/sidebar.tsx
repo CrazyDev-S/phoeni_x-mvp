@@ -7,13 +7,12 @@ import { useEffect, useState, type ComponentType } from "react";
 
 import { Brand } from "@/components/brand";
 import { navFor, type NavSection } from "@/components/portal/nav";
-import { useDesktop } from "@/lib/desktop";
 import { PORTALS, type PortalId } from "@/lib/portals";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "ra.sidebar";
 
-function sectionsFor(portal: PortalId | null, desktop: boolean): NavSection[] {
+function sectionsFor(portal: PortalId | null): NavSection[] {
   if (!portal) {
     return [
       {
@@ -25,10 +24,7 @@ function sectionsFor(portal: PortalId | null, desktop: boolean): NavSection[] {
       },
     ];
   }
-  return navFor(portal).map((section) => ({
-    ...section,
-    items: section.items.filter((item) => desktop || !item.desktopOnly),
-  }));
+  return navFor(portal);
 }
 
 function Item({
@@ -91,8 +87,7 @@ export function Sidebar({ portal, pathname }: { portal: PortalId | null; pathnam
     });
   }
 
-  const desktop = useDesktop();
-  const sections = sectionsFor(portal, desktop);
+  const sections = sectionsFor(portal);
   const isActive = (href: string, exact?: boolean) => (exact ? pathname === href : pathname.startsWith(href));
 
   return (

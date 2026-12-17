@@ -671,8 +671,8 @@ client comes back to the posting or starts interviewing.
 
 ## In the desktop app
 
-The desktop app has its own Upwork browser (Freelancing → Upwork; see
-`docs/desktop.md`). Its pages run the extension's readers from
+The desktop app has its own Upwork browser: Upwork pages open as tabs beside
+the job list on Freelancing → Jobs (see `docs/desktop.md`). Its pages run the extension's readers from
 `packages/upwork-page`, so a posting gets in the same way, and its side bar
 offers the watch card's tools on the same endpoints: client watch, client
 finder, related portfolio, and the proposal and email writer. A per-job tool

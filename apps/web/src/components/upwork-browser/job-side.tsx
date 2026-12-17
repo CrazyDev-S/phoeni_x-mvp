@@ -160,7 +160,8 @@ function Loaded({
             </Button>
           )}
           <Button asChild size="sm" variant="outline" className="flex-1">
-            <Link href={`/freelancing/jobs?job=${job.id}`}>
+            {/* The list's tab, with this job open in its panel. */}
+            <Link href={`/freelancing/jobs?job=${job.id}`} scroll={false} onClick={() => upworkBrowser.activate(null)}>
               <ListChecks />
               In Jobs
             </Link>

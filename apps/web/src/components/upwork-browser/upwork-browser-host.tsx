@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { useDesktop } from "@/lib/desktop";
-import { UPWORK_ROUTE, upworkBrowser } from "@/lib/upwork-browser/browser";
+import { JOBS_ROUTE, upworkBrowser } from "@/lib/upwork-browser/browser";
 import type { WatchEvent, WatchState } from "@/lib/upwork-browser/watch";
 
 /**
@@ -20,7 +20,11 @@ export function UpworkBrowserHost() {
   const router = useRouter();
   useEffect(() => {
     if (!desktop) return;
-    upworkBrowser.start({ navigate: () => router.push(UPWORK_ROUTE), alert: announce });
+    upworkBrowser.start({
+      // Already on the Jobs page: stay, with the job open in its panel there.
+      navigate: () => !location.pathname.startsWith(JOBS_ROUTE) && router.push(JOBS_ROUTE),
+      alert: announce,
+    });
   }, [desktop, router]);
   return null;
 }

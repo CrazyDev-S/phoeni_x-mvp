@@ -7,9 +7,9 @@ import { upworkBrowser } from "@/lib/upwork-browser/browser";
 import { isUpwork } from "@/lib/upwork-browser/tabs";
 
 /**
- * Open an Upwork page: in the desktop app, in a tab of its own Upwork browser,
- * with the Upwork page of the portal brought forward; on the website, in a new
- * browser tab as before (where the extension takes over).
+ * Open an Upwork page: in the desktop app, as a tab beside the job list, with
+ * the Jobs page brought forward; on the website, in a new browser tab as
+ * before (where the extension takes over).
  */
 export function openUpwork(url: string): void {
   if (isDesktop() && isUpwork(url)) upworkBrowser.visit(url);

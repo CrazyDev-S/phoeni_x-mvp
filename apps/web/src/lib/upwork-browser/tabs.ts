@@ -1,7 +1,7 @@
 /**
  * The Upwork browser's tabs as the person left them, and what each one is.
- * Kept in this computer's storage, so the app opens on the same tabs; a tab's
- * page only loads again when it is first shown.
+ * Kept in this computer's storage, so the app opens with the same tabs beside
+ * the job list; a tab's page only loads again when it is first shown.
  */
 import { isApplyPage, openPosting, postingIn, readsJobs } from "@phoenix/upwork-page";
 
@@ -9,11 +9,6 @@ export interface SavedTab {
   id: string;
   url: string;
   title: string;
-}
-
-export interface SavedTabs {
-  tabs: SavedTab[];
-  active: string | null;
 }
 
 /** What a tab shows, for its mark and for what the side bar offers. */
@@ -27,19 +22,19 @@ const SIGN_IN = /^\/(ab\/account-security|nx\/login|ab\/login)/;
 let made = 0;
 export const newTabId = () => `t${Date.now().toString(36)}${(made++).toString(36)}`;
 
-export function loadTabs(): SavedTabs {
+export function loadTabs(): SavedTab[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as SavedTabs | null;
-    if (saved && Array.isArray(saved.tabs)) return saved;
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as { tabs?: unknown } | null;
+    if (saved && Array.isArray(saved.tabs)) return saved.tabs as SavedTab[];
   } catch {
     // Unreadable: start with no tabs.
   }
-  return { tabs: [], active: null };
+  return [];
 }
 
-export function saveTabs(saved: SavedTabs): void {
+export function saveTabs(tabs: SavedTab[]): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(saved));
+    localStorage.setItem(KEY, JSON.stringify({ tabs }));
   } catch {
     // Storage blocked: the tabs last for this visit.
   }

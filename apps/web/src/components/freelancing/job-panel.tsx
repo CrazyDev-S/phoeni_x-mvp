@@ -267,6 +267,7 @@ export function JobPanel({
   });
 
   // Opening a posting reads it - once per opening, so "Mark unread" sticks.
+  const panel = useRef<HTMLElement>(null);
   const opened = useRef<string | null>(null);
   useEffect(() => {
     if (!job || opened.current === job.id) return;
@@ -276,6 +277,8 @@ export function JobPanel({
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+    // Out of sight (an Upwork page's tab is shown over the list): its keys are not for it.
+    if (!panel.current?.getClientRects().length) return;
     if (event.key === "Escape") onClose();
     else if (event.key === "j" && canNext) onStep(1);
     else if (event.key === "k" && canPrev) onStep(-1);
@@ -300,12 +303,13 @@ export function JobPanel({
 
   return (
     <aside
+      ref={panel}
       aria-label="Job detail"
       style={docked ? { width } : undefined}
       className={cn(
         "bg-card flex flex-col overflow-hidden",
         docked
-          ? "animate-in fade-in-0 slide-in-from-right-6 sticky top-15 h-[calc(100svh-4.75rem)] shrink-0 rounded-lg border duration-200"
+          ? "animate-in fade-in-0 slide-in-from-right-6 sticky top-[calc(3.75rem_+_var(--above,0px))] h-[calc(100svh_-_4.75rem_-_var(--above,0px))] shrink-0 rounded-lg border duration-200"
           : "animate-in slide-in-from-right-10 fixed top-11 right-0 bottom-0 z-40 w-full border-l shadow-2xl duration-200 sm:w-[min(46rem,calc(100vw-2rem))]",
       )}
     >

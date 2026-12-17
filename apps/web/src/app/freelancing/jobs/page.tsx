@@ -29,6 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UpworkLink } from "@/components/upwork-browser/open-upwork";
+import { JobTabs } from "@/components/upwork-browser/workspace";
 import { useDebounced } from "@/hooks/use-debounced";
 import { request } from "@/lib/api";
 import {
@@ -78,7 +79,10 @@ const local = () => localStorage;
 export default function JobsPage() {
   return (
     <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-      <Jobs />
+      {/* In the desktop app the list is the first tab, Upwork pages open beside it. */}
+      <JobTabs>
+        <Jobs />
+      </JobTabs>
     </Suspense>
   );
 }

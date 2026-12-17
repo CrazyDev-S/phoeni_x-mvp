@@ -1,27 +1,14 @@
 "use client";
 
-import {
-  Briefcase,
-  Globe,
-  LogIn,
-  MonitorDown,
-  RotateCw,
-  Search,
-  TriangleAlert,
-} from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { RotateCw, TriangleAlert } from "lucide-react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { Above } from "@/components/desktop/above";
 import { ProxyBar } from "@/components/desktop/proxy-bar";
-import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useDesktop } from "@/lib/desktop";
-import {
-  upworkBrowser,
-  useUpworkBrowser,
-  type TabView,
-} from "@/lib/upwork-browser/browser";
+import { upworkBrowser, useUpworkBrowser, type TabView } from "@/lib/upwork-browser/browser";
 import { UPWORK_HOME } from "@/lib/upwork-browser/tabs";
 
 import { AddressRow } from "./address-row";
@@ -31,26 +18,22 @@ import { TabStrip } from "./tab-strip";
 const SIDE_KEY = "phoenix.upwork.side";
 
 /**
- * Upwork inside the app: tabs along the top as in an editor, the shown tab's
- * page in the middle, and the job's tools in the side bar. The pages are the
- * desktop app's own webviews, laid over the room this page keeps for them.
+ * The Jobs page in the desktop app: the job list is the first tab, and every
+ * Upwork page opened from the portal is a tab after it, its page in the middle
+ * and the job's tools beside it. On the website the list is all there is, and
+ * Upwork opens in the person's own browser.
  */
-export function UpworkWorkspace() {
+export function JobTabs({ children }: { children: ReactNode }) {
   const desktop = useDesktop();
-  return desktop ? <Workspace /> : <WebsiteNote />;
+  return desktop ? <Tabs list={children} /> : children;
 }
 
-function Workspace() {
+function Tabs({ list }: { list: ReactNode }) {
   const view = useUpworkBrowser();
   const active = view.active;
-  const room = useRef<HTMLDivElement>(null);
   const address = useRef<HTMLInputElement>(null);
   const [sideOpen, setSideOpen] = useSideOpen();
-
-  useEffect(() => {
-    if (!room.current) return;
-    return upworkBrowser.attach(room.current);
-  }, []);
+  useListScroll(active === null);
 
   // The same keys as in the page itself (where the page's agent passes them on).
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -73,39 +56,62 @@ function Workspace() {
 
   return (
     <>
-      {/* Every tab goes through the proxy chosen here, as Auto apply's pages do. */}
-      <ProxyBar />
-      {/* The shell pads the page's foot for scrolling; this page does not scroll,
-          and a page laid over it must not drift, so it takes that room back. */}
-      <div className="bg-card -mb-12 flex h-[calc(100svh_-_4.75rem_-_var(--above,0px))] min-h-[420px] overflow-hidden rounded-lg border">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <TabStrip
-            tabs={view.tabs}
-            activeId={active?.id ?? null}
-            sideOpen={sideOpen}
-            onToggleSide={() => setSideOpen(!sideOpen)}
-          />
-          {active && <AddressRow key={active.id} ref={address} tab={active} />}
-          <div ref={room} className="bg-background relative min-h-0 flex-1">
-            {!active ? (
-              <EmptyRoom />
-            ) : active.problem ? (
-              <ProblemRoom tab={active} />
-            ) : (
-              <Opening tab={active} />
-            )}
-          </div>
-        </div>
-        {sideOpen && (
-          <aside
-            aria-label="Job tools"
-            className="animate-in fade-in-0 slide-in-from-right-2 flex w-[360px] shrink-0 flex-col border-l duration-200"
-          >
-            <SideBar tab={active} />
-          </aside>
-        )}
-      </div>
+      {/* Held at the top while the list scrolls under it, as a browser's tabs are.
+          Every tab goes through the proxy chosen here, as Auto apply's pages do. */}
+      <Above className="bg-background sticky top-14 z-10 before:absolute before:inset-x-0 before:-top-3 before:h-3 before:bg-inherit md:top-15 md:before:-top-4 md:before:h-4">
+        <ProxyBar />
+        <TabStrip
+          tabs={view.tabs}
+          activeId={active?.id ?? null}
+          sideOpen={sideOpen}
+          onToggleSide={() => setSideOpen(!sideOpen)}
+        />
+      </Above>
+      {/* Hidden, not gone, behind a page's tab: it comes back as it was left. */}
+      <div hidden={active !== null}>{list}</div>
+      {active && <PageTab tab={active} address={address} sideOpen={sideOpen} />}
     </>
+  );
+}
+
+/**
+ * A page's tab: its address, its page and the job's tools. The page is laid
+ * over a room sized to the window, which the page must not scroll away from;
+ * the job list's tab scrolls as before.
+ */
+function PageTab({
+  tab,
+  address,
+  sideOpen,
+}: {
+  tab: TabView;
+  address: RefObject<HTMLInputElement | null>;
+  sideOpen: boolean;
+}) {
+  const room = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!room.current) return;
+    return upworkBrowser.attach(room.current);
+  }, []);
+
+  return (
+    // The shell pads the page's foot for scrolling; this one takes that room back.
+    <div className="bg-card -mb-12 flex h-[calc(100svh_-_4.75rem_-_var(--above,0px))] min-h-[420px] overflow-hidden rounded-lg border">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <AddressRow key={tab.id} ref={address} tab={tab} />
+        <div ref={room} className="bg-background relative min-h-0 flex-1">
+          {tab.problem ? <ProblemRoom tab={tab} /> : <Opening tab={tab} />}
+        </div>
+      </div>
+      {sideOpen && (
+        <aside
+          aria-label="Job tools"
+          className="animate-in fade-in-0 slide-in-from-right-2 flex w-[360px] shrink-0 flex-col border-l duration-200"
+        >
+          <SideBar tab={tab} />
+        </aside>
+      )}
+    </div>
   );
 }
 
@@ -128,11 +134,7 @@ function ProblemRoom({ tab }: { tab: TabView }) {
         <TriangleAlert className="text-destructive mx-auto size-6" />
         <p className="text-sm font-medium">This page could not be opened</p>
         <p className="text-muted-foreground text-xs">{tab.problem}</p>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => upworkBrowser.retry()}
-        >
+        <Button size="sm" variant="outline" onClick={() => upworkBrowser.retry()}>
           <RotateCw />
           Try again
         </Button>
@@ -141,80 +143,22 @@ function ProblemRoom({ tab }: { tab: TabView }) {
   );
 }
 
-/** No tab open: a job link, a search, or Upwork's own job feed. */
-function EmptyRoom() {
-  const [text, setText] = useState("");
-  return (
-    <div className="grid h-full place-items-center p-6">
-      <div className="animate-in fade-in-0 zoom-in-95 w-full max-w-md space-y-5 text-center duration-300">
-        <div className="bg-brand/10 text-brand mx-auto grid size-12 place-items-center rounded-2xl">
-          <Briefcase className="size-6" />
-        </div>
-        <div className="space-y-1">
-          <h1 className="text-[15px] font-semibold">Upwork, right here</h1>
-          <p className="text-muted-foreground text-xs">
-            Jobs open in tabs, with their client, related portfolio and writer
-            beside them.
-          </p>
-        </div>
-        <form
-          className="relative"
-          onSubmit={(event) => {
-            event.preventDefault();
-            upworkBrowser.go(text);
-            setText("");
-          }}
-        >
-          <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2" />
-          <Input
-            autoFocus
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            placeholder="Paste a job link, or search Upwork jobs"
-            aria-label="Job link or search"
-            className="h-9 pl-8"
-          />
-        </form>
-        <div className="flex justify-center gap-2">
-          <Button
-            size="sm"
-            variant="brand"
-            onClick={() => upworkBrowser.open(UPWORK_HOME)}
-          >
-            <Globe />
-            Find work
-          </Button>
-        </div>
-        <p className="text-muted-foreground flex items-center justify-center gap-1.5 text-[11px]">
-          <LogIn className="size-3.5" />
-          Sign in to Upwork once: this browser keeps its own sign-in.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-/** On the website, Upwork opens in the person's own browser; here it needs the app. */
-function WebsiteNote() {
-  return (
-    <Panel className="mx-auto mt-10 max-w-md space-y-3 p-6 text-center">
-      <MonitorDown className="text-brand mx-auto size-7" />
-      <h1 className="text-[15px] font-semibold">
-        The Upwork browser is in the desktop app
-      </h1>
-      <p className="text-muted-foreground text-xs">
-        Open PhoeniX in the desktop app to view Upwork jobs in tabs, with their
-        tools beside them. Here on the website, jobs open in your own browser,
-        where the extension adds the same tools.
-      </p>
-      <Button asChild size="sm" variant="outline">
-        <a href={UPWORK_HOME} target="_blank" rel="noreferrer">
-          <Globe />
-          Find work on Upwork
-        </a>
-      </Button>
-    </Panel>
-  );
+/**
+ * The list scrolls the window and a page's tab does not, so the list's place
+ * is kept while it is shown and given back when its tab is shown again.
+ */
+function useListScroll(onList: boolean) {
+  const shown = useRef(onList);
+  const kept = useRef(0);
+  shown.current = onList;
+  useEffect(() => {
+    const keep = () => shown.current && (kept.current = window.scrollY);
+    window.addEventListener("scroll", keep, { passive: true });
+    return () => window.removeEventListener("scroll", keep);
+  }, []);
+  useLayoutEffect(() => {
+    if (onList) window.scrollTo({ top: kept.current });
+  }, [onList]);
 }
 
 /** Whether the side bar is out, as the person last left it. */

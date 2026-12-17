@@ -6,11 +6,13 @@
  * lists refresh themselves every few minutes, and an open posting's client is
  * watched (`capture.ts`, `watch.ts`); its tools sit beside the page.
  *
- * It lives for the whole visit, not one page of the portal: tabs keep their
- * place, their pages and their watches while the person is elsewhere in the
- * portal. Each tab's page is a native browser laid over the room the Upwork
- * page leaves for it (`attach`); only the shown tab is placed, the others wait
- * hidden. A tab's page loads when it is first shown.
+ * Its tabs sit on the Jobs page, after the job list, which is the first tab
+ * and cannot be closed: no tab shown (`activeId` null) is the list. It lives
+ * for the whole visit, not one page of the portal: tabs keep their place,
+ * their pages and their watches while the person is elsewhere. Each tab's
+ * page is a native browser laid over the room the Jobs page leaves for it
+ * (`attach`) while that tab is shown; the others wait hidden. A tab's page
+ * loads when it is first shown, and a visit starts on the list.
  *
  * A proxy is optional: pages go Direct unless one is chosen in the app's
  * proxy bar (`lib/proxy.ts`, shared with Auto apply), and then through it.
@@ -55,7 +57,8 @@ import {
 } from "./tabs";
 import { Watch, type WatchEvent, type WatchState, type WatchView } from "./watch";
 
-export const UPWORK_ROUTE = "/freelancing/upwork";
+/** Where the tabs are: beside the job list. */
+export const JOBS_ROUTE = "/freelancing/jobs";
 
 /** A tab as the screen shows it. */
 export interface TabView extends SavedTab {
@@ -142,15 +145,11 @@ class UpworkBrowser {
   };
   watchView = (key: string | null): WatchView | null => (key ? (this.watches.get(key)?.view ?? null) : null);
 
-  /** The tabs as they were left, once: before the first change to them. */
+  /** The tabs as they were left, once: before the first change to them. The list stays shown. */
   private load(): void {
     if (this.restored) return;
     this.restored = true;
-    const saved = loadTabs();
-    this.tabs = [...saved.tabs, ...this.tabs];
-    if (!this.tabs.some((tab) => tab.id === this.activeId)) {
-      this.activeId = saved.tabs.some((tab) => tab.id === saved.active) ? saved.active : (this.tabs[0]?.id ?? null);
-    }
+    this.tabs = [...loadTabs(), ...this.tabs];
   }
 
   /** Show `url` in a tab: the one already on that posting, or a new one beside the shown tab. */
@@ -166,31 +165,33 @@ class UpworkBrowser {
     this.activate(tab.id);
   }
 
-  /** Open `url` in a tab from anywhere in the portal, and bring the Upwork page forward. */
+  /** Open `url` in a tab from anywhere in the portal, and bring the Jobs page forward. */
   visit(url: string): void {
     this.open(url);
     this.navigate();
   }
 
-  /** Bring the tab on a posting forward, and the Upwork page with it. */
+  /** Bring the tab on a posting forward, and the Jobs page with it. */
   show(posting: string): void {
     const tab = this.tabs.find((t) => openPosting(t.url) === posting);
     if (tab) this.activate(tab.id);
     this.navigate();
   }
 
-  activate(id: string): void {
-    if (!this.tabs.some((tab) => tab.id === id)) return;
+  /** Show a tab, or the job list for null. */
+  activate(id: string | null): void {
+    if (id !== null && !this.tabs.some((tab) => tab.id === id)) return;
     const before = this.activeId;
     this.activeId = id;
     if (before && before !== id) this.hide(before);
     this.changed();
   }
 
+  /** The next or previous tab, the job list among them. */
   step(direction: 1 | -1): void {
-    const at = this.tabs.findIndex((tab) => tab.id === this.activeId);
-    if (at < 0 || this.tabs.length < 2) return;
-    this.activate(this.tabs[(at + direction + this.tabs.length) % this.tabs.length].id);
+    const ids = [null, ...this.tabs.map((tab) => tab.id)];
+    const at = ids.indexOf(this.activeId);
+    this.activate(ids[(at + direction + ids.length) % ids.length]);
   }
 
   move(id: string, to: number): void {
@@ -528,7 +529,7 @@ class UpworkBrowser {
       };
     });
     this.view = { tabs, active: tabs.find((tab) => tab.id === this.activeId) ?? null };
-    saveTabs({ tabs: this.tabs.map(({ id, url, title }) => ({ id, url, title })), active: this.activeId });
+    saveTabs(this.tabs.map(({ id, url, title }) => ({ id, url, title })));
     this.listeners.forEach((listener) => listener());
   }
 }

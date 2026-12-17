@@ -88,11 +88,16 @@ page, not a frame, so a site cannot refuse it. Three things follow:
 
 ## The Upwork browser
 
-Freelancing → **Upwork** (`/freelancing/upwork`, in the app's sidebar only)
-shows Upwork in tabs, as an editor shows files, with the extension's per-job
-tools in a side bar. Every "Open on Upwork" and "Apply" in the portal opens
-there in the app (`components/upwork-browser/open-upwork.tsx`), and in a new
-browser tab on the website, as before.
+In the app, Freelancing → **Jobs** is a row of tabs, as an editor shows
+files: the job list is the first tab, always there and never closed, and
+every Upwork page opened from the portal is a tab after it, with the
+extension's per-job tools in a side bar (`components/upwork-browser/workspace.tsx`,
+`JobTabs`). Every "Open on Upwork" and "Apply" in the portal opens there as a
+new tab and brings the Jobs page forward, keeping a job open in its panel
+(`components/upwork-browser/open-upwork.tsx`); on the website it opens a new
+browser tab, as before. The list tab stays mounted while a page's tab is
+shown, so it comes back scrolled and filtered as it was left; a visit starts
+on it. The proxy bar and the tabs stay at the top while the list scrolls.
 
 - **One sign-in.** Its pages share a browser profile of their own
   (`page_open` with `profile: "upwork"`, kept in the app's data folder under

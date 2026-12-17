@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Play, Radar, RefreshCw, Rocket, Square } from "lucide-react";
 import { useState } from "react";
 
+import { Above } from "@/components/desktop/above";
 import { ProxyBar } from "@/components/desktop/proxy-bar";
 import { EmptyState } from "@/components/empty-state";
 import { ErrorAlert } from "@/components/error-alert";
@@ -120,7 +121,11 @@ export default function AutoApplyPage() {
         }
       />
       {/* The pages here are live in the app: their way out sits on top, to change at any moment. */}
-      {desktop && <ProxyBar />}
+      {desktop && (
+        <Above>
+          <ProxyBar />
+        </Above>
+      )}
       {problem && <ErrorAlert>{problem.message}</ErrorAlert>}
 
       {job ? (
