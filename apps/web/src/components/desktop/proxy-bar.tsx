@@ -22,13 +22,14 @@ import {
 } from "@/lib/proxy";
 import { cn } from "@/lib/utils";
 
-const FORMAT = "[SmartProxy Servers]\nhost:port [SOCKS5] [Name] [Username] [Password]\nhost:port [HTTP] [Name]";
+const FORMAT = "host:port:username:password\nhost:port:username:password\nhost:port [SOCKS5] [Name] [Username] [Password]";
 
 /**
  * The proxy the app's pages go through, one click from any other: Direct, or
  * one of the user's servers, with what sites see through it. The list is
- * edited here as SmartProxy writes it, so its export pastes straight in. It
- * opens in place, never over the page it changes.
+ * edited here a server a line, as providers list them or as SmartProxy writes
+ * them, so either pastes straight in. It opens in place, never over the page
+ * it changes.
  */
 export function ProxyBar() {
   const settings = useProxySettings();
@@ -127,7 +128,7 @@ function Trouble({ text, onRetry }: { text: string; onRetry?: () => void }) {
   );
 }
 
-/** The servers, one a line, as SmartProxy imports and exports them. */
+/** The servers, one a line: host:port:username:password, or SmartProxy's own line. */
 function ProxyList({ onDone }: { onDone: () => void }) {
   const [text, setText] = useState(() => formatProxies(getProxySettings().servers));
   const [saving, setSaving] = useState(false);
@@ -164,14 +165,15 @@ function ProxyList({ onDone }: { onDone: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         {wrong.length > 0 ? (
           <p className="text-destructive min-w-0 flex-1 text-[11px]">
-            Not a server: <span className="font-mono">{wrong.join("  ·  ")}</span>. Each needs host:port, then HTTP,
-            HTTPS, SOCKS4 or SOCKS5, and a name no other has.
+            Not a server: <span className="font-mono">{wrong.join("  ·  ")}</span>. Write host:port:username:password,
+            or host:port [HTTP, HTTPS, SOCKS4 or SOCKS5] [Name] [Username] [Password] with a name no other has.
           </p>
         ) : problem ? (
           <p className="text-destructive min-w-0 flex-1 text-[11px]">{problem}</p>
         ) : (
           <p className="text-muted-foreground min-w-0 flex-1 text-[11px]">
-            A SmartProxy export pastes in as it is. Kept on this computer only.
+            One a line: host:port:username:password (HTTP), or a SmartProxy export as it is. Kept on this computer
+            only.
           </p>
         )}
         <Button size="sm" variant="ghost" onClick={onDone}>

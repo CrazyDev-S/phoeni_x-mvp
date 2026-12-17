@@ -1,16 +1,18 @@
 /**
  * The proxy the desktop app's pages go through, set as the SmartProxy extension
- * sets one: a list of servers, one a line in SmartProxy's own format, and the
- * one in use, or none ("Direct"). Kept on this computer: a proxy is a way out
- * of this network, not something to share.
+ * sets one: a list of servers, one a line, and the one in use, or none
+ * ("Direct"). Kept on this computer: a proxy is a way out of this network, not
+ * something to share. A line is a provider's list line or SmartProxy's own:
  *
- *   [SmartProxy Servers]
+ *   host:port:username:password
  *   host:port [PROTOCOL] [Name] [Username] [Password]
  *
  * Everything after host:port may be left off, as in SmartProxy, where the
- * protocol is then HTTP and the name is host:port. The app reaches the proxy
- * through a relay of its own (`src-tauri/src/proxy.rs`), so all four of
- * SmartProxy's protocols work, signed in.
+ * protocol is then HTTP and the name is host:port; servers left unnamed on the
+ * same host:port (a provider's gateway, one login a session or country) are
+ * numbered: host:port, host:port #2. The app reaches the proxy through a relay
+ * of its own (`src-tauri/src/proxy.rs`), so all four of SmartProxy's protocols
+ * work, signed in.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { useSyncExternalStore } from "react";
@@ -45,6 +47,8 @@ const EMPTY: ProxySettings = { servers: [], active: null };
 const HEADER = "[SmartProxy Servers]";
 /** One server, as SmartProxy's import reads it, with the host and port parted by `:`, a comma or spaces. */
 const LINE = /^([^\s:,[\]]+)(?::+|[\t ,]+)(\d{1,5})(?:\s+\[(\w+)\](?:\s+\[([^\]]*)\](?:\s+\[(.*?)\]\s+\[(.*)\])?)?)?$/u;
+/** One server as providers list them, HTTP: host:port:username:password, the password to the line's end. */
+const SHORT = /^([^\s:,[\]]+):(\d{1,5}):([^\s:]+):(.*)$/u;
 
 /** The servers in `text`, and the lines that are not one. */
 export function parseProxies(text: string): { servers: ProxyServer[]; wrong: string[] } {
@@ -52,30 +56,56 @@ export function parseProxies(text: string): { servers: ProxyServer[]; wrong: str
   const wrong: string[] = [];
   for (const line of text.split(/\r?\n/).map((l) => l.trim())) {
     if (!line || line.toLowerCase() === HEADER.toLowerCase()) continue;
-    const match = LINE.exec(line);
-    const protocol = (match?.[3] ?? "HTTP").toUpperCase() as Protocol;
-    const port = Number(match?.[2]);
-    if (!match || !PROTOCOLS.includes(protocol) || port < 1 || port > 65535) {
+    const long = LINE.exec(line);
+    const short = long ? null : SHORT.exec(line);
+    const protocol = (long?.[3] ?? "HTTP").toUpperCase() as Protocol;
+    const port = Number((long ?? short)?.[2]);
+    if (!(long || short) || !PROTOCOLS.includes(protocol) || port < 1 || port > 65535) {
       wrong.push(line);
       continue;
     }
-    const [, host, , , name, username = "", password = ""] = match;
-    const server = { name: name?.trim() || `${host}:${port}`, protocol, host, port, username, password };
-    // Chosen by name, as in SmartProxy, so a name is one server's only.
-    if (servers.some((s) => s.name === server.name)) wrong.push(line);
-    else servers.push(server);
+    const [host, named, username = "", password = ""] = long
+      ? [long[1], long[4]?.trim(), long[5], long[6]]
+      : [short![1], undefined, short![3], short![4]];
+    // Chosen by name, as in SmartProxy, so a name is one server's only: one
+    // given twice is a mistake, one left off is numbered.
+    const name = named || unusedName(servers, `${host}:${port}`);
+    if (servers.some((s) => s.name === name)) wrong.push(line);
+    else servers.push({ name, protocol, host, port, username, password });
   }
   return { servers, wrong };
 }
 
-/** The servers as SmartProxy exports them, so the list goes back and forth between the two. */
+/** `base`, or `base #2`, `#3`… when servers before it took it. */
+function unusedName(servers: ProxyServer[], base: string): string {
+  let name = base;
+  for (let n = 2; servers.some((s) => s.name === name); n++) name = `${base} #${n}`;
+  return name;
+}
+
+/**
+ * The servers one a line, each as short as reads back the same: host:port, or
+ * host:port:username:password, for an HTTP server left unnamed, and
+ * SmartProxy's form for the rest, under its header, so its export goes back
+ * and forth between the two.
+ */
 export function formatProxies(servers: ProxyServer[]): string {
+  const before: ProxyServer[] = [];
+  let smart = false;
   const lines = servers.map((s) => {
+    const unnamed = s.name === unusedName(before, `${s.host}:${s.port}`);
+    before.push(s);
+    const plain = unnamed && s.protocol === "HTTP";
+    if (plain && !s.username && !s.password) return `${s.host}:${s.port}`;
+    if (plain && /^[^\s:]+$/.test(s.username) && s.password === s.password.trim()) {
+      return `${s.host}:${s.port}:${s.username}:${s.password}`;
+    }
+    smart = true;
     const line = `${s.host}:${s.port} [${s.protocol}]`;
     if (s.username || s.password) return `${line} [${s.name}] [${s.username}] [${s.password}]`;
-    return s.name === `${s.host}:${s.port}` ? line : `${line} [${s.name}]`;
+    return unnamed ? line : `${line} [${s.name}]`;
   });
-  return lines.length ? [HEADER, ...lines].join("\n") : "";
+  return (smart ? [HEADER, ...lines] : lines).join("\n");
 }
 
 let cached: ProxySettings | null = null;

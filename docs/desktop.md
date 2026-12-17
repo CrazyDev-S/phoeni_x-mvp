@@ -135,17 +135,23 @@ on it. The proxy bar and the tabs stay at the top while the list scrolls.
 
 ## A proxy for those pages
 
-Auto apply has a Proxy bar at the top, in the app only: Direct, or one of the
-user's servers, one click apart, with the address sites see through it. The list
-is written as the SmartProxy extension writes it, so its export pastes in:
+Auto apply and the Jobs tabs have a Proxy bar at the top, in the app only:
+Direct, or one of the user's servers, one click apart, with the address sites
+see through it. The list is a server a line, as providers list them or as the
+SmartProxy extension writes them, so either pastes in:
 
 ```
+host:port:username:password
 [SmartProxy Servers]
 host:port [HTTP|HTTPS|SOCKS4|SOCKS5] [Name] [Username] [Password]
 ```
 
-All after `host:port` may be left off (HTTP, named `host:port`). It is kept in
-this computer's storage (`lib/proxy.ts`), never sent to the server.
+The first is HTTP, its password running to the line's end. All after
+`host:port` may be left off (HTTP, named `host:port`); servers left unnamed on
+one host:port, as a provider's gateway with a login a session, are numbered
+(`host:port #2`). Edit list writes each back in the shorter form that reads the
+same. It is kept in this computer's storage (`lib/proxy.ts`), never sent to the
+server.
 
 A webview takes only an `http://` or `socks5://` proxy, without a sign-in, and
 fixes it when its browser starts. So a proxied page goes to a relay on 127.0.0.1
