@@ -415,8 +415,12 @@ def write_turn(
     instruction: str,
     bid: str | None = None,
     references: list[tuple[dict, Page | None]] | None = None,
+    sign_as: str | None = None,
 ) -> str:
     """The request: the posting, the freelancer, what was read, the instruction.
+
+    ``sign_as`` is an email's sender, the name its mailbox goes by: the email is
+    signed with it, whatever name the profile has.
 
     ``pages`` are the instruction's links, which may be the freelancer's own
     work; ``references`` are the products they picked, each with its page as
@@ -427,7 +431,7 @@ def write_turn(
     if screening_questions:
         listed = "\n".join(f"{n}. {q}" for n, q in enumerate(screening_questions, start=1))
         parts.append(f"<screening_questions>\n{listed}\n</screening_questions>")
-    parts.append(f"<freelancer>\n{_freelancer_text(profile, name)}\n</freelancer>")
+    parts.append(f"<freelancer>\n{_freelancer_text(profile, name, sign_as)}\n</freelancer>")
     if bid:
         parts.append(f"<bid>\n{bid}\n</bid>")
     if pages:
@@ -542,12 +546,16 @@ def _budget(job: FreelanceJob) -> str | None:
     return None
 
 
-def _freelancer_text(profile: FreelancerProfile | None, name: str | None) -> str:
-    """The profile written as, or, with none, only the account's name to sign with."""
+def _freelancer_text(profile: FreelancerProfile | None, name: str | None, sign_as: str | None = None) -> str:
+    """The profile written as, or, with none, only the account's name to sign with.
+
+    ``sign_as``, an email's sender, is the name either way.
+    """
+    signer = (sign_as or "").strip()
     if profile is None:
         lines = ["(No profile. Nothing is known of the freelancer's past work: write from the posting and the instructions alone.)"]
-        if name and name.strip():
-            lines.append(f"Name: {name.strip()}")
+        if signer or (name and name.strip()):
+            lines.append(f"Name: {signer or name.strip()}")
         return "\n".join(lines)
     material = ProfileMaterial.model_validate(
         {
@@ -562,7 +570,7 @@ def _freelancer_text(profile: FreelancerProfile | None, name: str | None) -> str
             "raw_profile_markdown": profile.raw_profile_markdown,
         }
     )
-    return f"Name: {profile.name}\n{material_text(material)}"
+    return f"Name: {signer or profile.name}\n{material_text(material)}"
 
 
 def _page_text(page: Page, tag: str = "page", attrs: str = "", limit: int | None = None) -> str:

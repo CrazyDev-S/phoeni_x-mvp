@@ -8,8 +8,9 @@
  * regenerated screening answer can take longer. While a call is out, its port
  * pings, and every message resets the worker's idle timer.
  *
- * Only the proposal writer's endpoints and the email finder's lookup pass, so
- * a content script reaches no more of the account than the card needs.
+ * Only the proposal writer's endpoints, the email finder's lookup, and sending
+ * an email (the mailboxes, a posting's found addresses, send) pass, so a
+ * content script reaches no more of the account than the card needs.
  */
 import { api, ApiError, type Call } from "./api";
 
@@ -20,10 +21,16 @@ const ALLOWED = [
   "/api/v1/freelancing/profiles",
   "/api/v1/generations/",
   "/api/v1/shared/email-finder/find",
+  "/api/v1/shared/email/recipients/",
+  "/api/v1/shared/email/send",
 ];
+// Whole paths: the mailboxes, never the outbox the background works through.
+const EXACT = ["/api/v1/shared/email"];
 
 type Ask = { path: string; method?: string; body?: string } | { ping: true };
-type Reply = { ok: true; data: unknown } | { ok: false; status: number; code: string; message: string };
+type Reply =
+  | { ok: true; data: unknown }
+  | { ok: false; status: number; code: string; message: string };
 
 /** Background: answer content scripts' calls. */
 export function installApiRelay(): void {
@@ -42,9 +49,21 @@ export function installApiRelay(): void {
   });
 }
 
-async function answer({ path, method, body }: Extract<Ask, { path: string }>): Promise<Reply> {
-  if (!ALLOWED.some((prefix) => path.startsWith(prefix))) {
-    return { ok: false, status: 403, code: "RELAY", message: "Not available from this page." };
+async function answer({
+  path,
+  method,
+  body,
+}: Extract<Ask, { path: string }>): Promise<Reply> {
+  const allowed =
+    ALLOWED.some((prefix) => path.startsWith(prefix)) ||
+    EXACT.includes(path.split("?")[0]!);
+  if (!allowed) {
+    return {
+      ok: false,
+      status: 403,
+      code: "RELAY",
+      message: "Not available from this page.",
+    };
   }
   try {
     return { ok: true, data: await api(path, { method, body }) };
@@ -60,15 +79,20 @@ async function answer({ path, method, body }: Extract<Ask, { path: string }>): P
 }
 
 /** Content script: `api`, through the background. */
-export const relay: Call = <T,>(path: string, init: RequestInit = {}) =>
+export const relay: Call = <T>(path: string, init: RequestInit = {}) =>
   new Promise<T>((resolve, reject) => {
     let port: chrome.runtime.Port;
     try {
       port = chrome.runtime.connect({ name: PORT });
     } catch {
-      return reject(new ApiError(0, "RELOAD", "PhoeniX was updated. Reload this page."));
+      return reject(
+        new ApiError(0, "RELOAD", "PhoeniX was updated. Reload this page."),
+      );
     }
-    const ping = setInterval(() => port.postMessage({ ping: true } satisfies Ask), PING_MS);
+    const ping = setInterval(
+      () => port.postMessage({ ping: true } satisfies Ask),
+      PING_MS,
+    );
     port.onMessage.addListener((reply: Reply) => {
       clearInterval(ping);
       port.disconnect();
@@ -77,7 +101,9 @@ export const relay: Call = <T,>(path: string, init: RequestInit = {}) =>
     });
     port.onDisconnect.addListener(() => {
       clearInterval(ping);
-      reject(new ApiError(0, "DISCONNECTED", "Lost touch with PhoeniX. Try again."));
+      reject(
+        new ApiError(0, "DISCONNECTED", "Lost touch with PhoeniX. Try again."),
+      );
     });
     port.postMessage({
       path,

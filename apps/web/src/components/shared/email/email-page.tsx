@@ -1,119 +1,98 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, Puzzle } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { MailPlus, Puzzle, RefreshCw } from "lucide-react";
+import { useState } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHero } from "@/components/page-hero";
 import { Mailboxes } from "@/components/shared/email/mailboxes";
-import { OutboxList } from "@/components/shared/email/outbox-list";
-import { UpworkSend } from "@/components/shared/email/upwork-send";
-import { useMailState } from "@/components/shared/email/use-mail-state";
+import {
+  useMailState,
+  useMailboxChecks,
+} from "@/components/shared/email/use-mail-state";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MAIL_KEY, mail } from "@/lib/mail";
-import type { PortalId } from "@/lib/portals";
-
-type Tab = "upwork" | "outbox" | "mailboxes";
-const TABS: Tab[] = ["upwork", "outbox", "mailboxes"];
 
 /**
- * Email, in both portals: the mailboxes every email goes out from, sending to
- * the addresses found for Upwork postings' clients, and the one outbox that
- * Outreach's lists send through too.
+ * Email accounts, in both portals: registering each one, connecting it (its
+ * webmail open in this browser, where the extension writes every email), and
+ * testing it, with how each stands right now. What they sent stays where it was
+ * sent from: a proposal, an Outreach list.
  */
-export function EmailPage({ portal }: { portal: PortalId }) {
-  return (
-    <Suspense fallback={<Skeleton className="h-96 w-full" />}>
-      <Email portal={portal} />
-    </Suspense>
-  );
-}
-
-function Email({ portal }: { portal: PortalId }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
-  const asked = params.get("tab") as Tab | null;
-  const tab: Tab =
-    asked && TABS.includes(asked)
-      ? asked
-      : portal === "freelancing"
-        ? "upwork"
-        : "outbox";
-  const go = (next: Tab) => {
-    const search = new URLSearchParams(params.toString());
-    search.set("tab", next);
-    router.replace(`${pathname}?${search.toString()}`, { scroll: false });
-  };
-
-  const { data, error } = useQuery({
+export function EmailPage() {
+  const { data: mailboxes, error } = useQuery({
     queryKey: MAIL_KEY,
-    queryFn: mail.overview,
-    // Quick while something goes out, so it reads Sent as soon as it has.
-    refetchInterval: (q) =>
-      q.state.data?.outbox.some(
-        (e) => e.status === "queued" || e.status === "sending",
-      )
-        ? 4_000
-        : 20_000,
+    queryFn: mail.mailboxes,
+    refetchInterval: 30_000,
   });
   const state = useMailState();
+  const ready = state?.extension === "ready";
+  const checks = useMailboxChecks(mailboxes ?? [], ready);
+  const [adding, setAdding] = useState(false);
 
   if (error) return <ErrorAlert>{(error as Error).message}</ErrorAlert>;
-  if (!data) return <Skeleton className="h-96 w-full" />;
+  if (!mailboxes) return <Skeleton className="h-96 w-full" />;
 
-  const waiting = data.outbox.filter(
-    (e) => e.status === "queued" || e.status === "sending",
+  const readyCount = mailboxes.filter(
+    (m) => !m.problem && checks.data?.[m.id]?.state === "ready",
   ).length;
-  const failed = data.outbox.filter((e) => e.status === "failed").length;
-  const sentToday = data.mailboxes.reduce((n, m) => n + m.sent_today, 0);
-  const held = data.mailboxes.some((m) => m.problem);
+  const sentToday = mailboxes.reduce((n, m) => n + m.sent_today, 0);
 
   return (
     <div className="space-y-3">
       <PageHero
-        title="Email"
+        title="Email accounts"
         stats={[
-          { value: waiting, label: "Waiting" },
+          { value: mailboxes.length, label: "Accounts" },
+          ...(ready && mailboxes.length
+            ? [{ value: readyCount, label: "Ready" }]
+            : []),
           { value: sentToday, label: "Sent in 24h" },
-          ...(failed ? [{ value: failed, label: "Failed" }] : []),
         ]}
         actions={
-          <Tabs value={tab} onValueChange={(v) => go(v as Tab)}>
-            <TabsList>
-              <TabsTrigger value="upwork">Upwork clients</TabsTrigger>
-              <TabsTrigger value="outbox">Outbox</TabsTrigger>
-              <TabsTrigger value="mailboxes">
-                {held && <CircleAlert className="text-warning" />}
-                Mailboxes
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <>
+            {ready && mailboxes.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={checks.isFetching}
+                onClick={() => void checks.refetch()}
+                title="Read every account's webmail tab: open, signed in as it, able to write"
+              >
+                <RefreshCw
+                  className={checks.isFetching ? "animate-spin" : undefined}
+                />
+                Check all
+              </Button>
+            )}
+            <Button size="sm" onClick={() => setAdding(true)}>
+              <MailPlus />
+              Register account
+            </Button>
+          </>
         }
       />
 
-      {state && state.extension !== "ready" && tab !== "mailboxes" && (
+      {state && state.extension !== "ready" && (
         <p className="text-warning flex items-center gap-2 text-xs">
           <Puzzle className="size-3.5 shrink-0" />
           {state.extension === "absent"
-            ? "Emails go out through the PhoeniX extension, and it isn't running in this browser: they wait for it."
-            : "Sign in to the PhoeniX extension so it can send: emails wait until then."}
+            ? "Every email is written in your own webmail tab by the PhoeniX extension, and it isn't running in this browser: accounts can't be checked or tested, and emails wait for it."
+            : "Sign in to the PhoeniX extension to check and test accounts: emails wait until then."}
         </p>
       )}
 
-      {tab === "upwork" && (
-        <UpworkSend
-          mailboxes={data.mailboxes}
-          onAddMailbox={() => go("mailboxes")}
-        />
-      )}
-      {tab === "outbox" && (
-        <OutboxList outbox={data.outbox} mailboxes={data.mailboxes} />
-      )}
-      {tab === "mailboxes" && <Mailboxes mailboxes={data.mailboxes} />}
+      <Mailboxes
+        mailboxes={mailboxes}
+        extension={state?.extension}
+        checks={checks.data}
+        checking={checks.isFetching}
+        onCheck={() => void checks.refetch()}
+        adding={adding || mailboxes.length === 0}
+        onAdding={setAdding}
+      />
     </div>
   );
 }

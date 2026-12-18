@@ -18,6 +18,7 @@ from app.models.enums import (
 )
 from app.schemas.common import ORMModel, Page
 from app.schemas.email_finder import FoundEmail
+from app.schemas.mail import SentEmail
 
 # --- Capture: the browser extension registers what it sees on Upwork -------------
 
@@ -637,6 +638,8 @@ class ProposalPatch(BaseModel):
     subject: str | None = Field(default=None, max_length=300)
     cover_letter_markdown: str | None = Field(default=None, max_length=40_000)
     answers: list[ProposalAnswer] | None = Field(default=None, max_length=20)
+    # An email's sender: one of the user's mailboxes.
+    mailbox_id: uuid.UUID | None = None
     # The version the editor was built from; a save records the next whole version over it.
     version_id: uuid.UUID | None = None
 
@@ -667,6 +670,8 @@ class ProposalGenerateIn(BaseModel):
     # cited as examples, never as the freelancer's work: "Reference products" in engine.CONTRACT.
     # Left out, a revision keeps the picks of the version it revises; [] drops them.
     references: list[PortfolioLink] | None = Field(default=None, max_length=15)
+    # An email's sender: the writer signs with this mailbox's name. Left out, the email keeps its own.
+    mailbox_id: uuid.UUID | None = None
 
 
 class ProposalVersionOut(ORMModel):
@@ -721,6 +726,9 @@ class ProposalOut(ORMModel):
     generation_meta: dict
     submitted_at: datetime | None
     version_id: uuid.UUID | None
+    # An email's sender, and what became of it: one email per address it went to.
+    mailbox_id: uuid.UUID | None = None
+    emails: list[SentEmail] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     job: JobBrief | None = None

@@ -12,9 +12,11 @@ import {
   Square,
   WandSparkles,
 } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { CopyButton } from "./Copy";
+import { MailSend } from "./MailSend";
+import { useMail } from "./useMail";
 import { terms, useWriter, versionLabel, type Kind } from "./useWriter";
 
 const PROMPT: Record<Kind, { first: string; revise: string }> = {
@@ -31,22 +33,34 @@ const PROMPT: Record<Kind, { first: string; revise: string }> = {
 
 /**
  * The proposal and email writer, on the watch card under the related
- * portfolio: one row until opened, then the draft to copy into Upwork's form
- * (or a mail app), revisions by instruction, and the picks above it cited.
+ * portfolio: one row until opened, then the draft to copy into Upwork's form,
+ * revisions by instruction, and the picks above it cited. An email can be
+ * edited by hand and sent from here, from the user's own mailbox.
  */
 export function Writer({
   jobId,
   open,
   onOpen,
+  emailAsked,
+  now,
 }: {
   jobId: string;
   open: boolean;
   onOpen: (open: boolean) => void;
+  /** Bumped when the client row asks to email them: the writer turns to Email. */
+  emailAsked: number;
+  now: number;
 }) {
   const w = useWriter(jobId);
+  const m = useMail(jobId, w);
   const box = useRef<HTMLTextAreaElement>(null);
   const email = w.kind === "email";
   const busy = Boolean(w.run);
+  const { setKind } = w;
+  useEffect(() => {
+    if (emailAsked) setKind("email");
+  }, [emailAsked, setKind]);
+  const write = () => void w.write(m.senderId);
 
   /** A question the writer asked, into the instruction to answer. */
   const answer = (question: string) => {
@@ -152,26 +166,76 @@ export function Writer({
                   key={w.letter.version_id ?? "letter"}
                   data-arrived={w.arrived}
                 >
-                  {email && w.letter.subject && (
+                  {email && w.edit ? (
+                    <>
+                      <section className="piece">
+                        <header className="piece-head">
+                          <label className="piece-title" htmlFor="wr-subject">
+                            Subject
+                          </label>
+                          {w.edit.subject && (
+                            <CopyButton
+                              text={w.edit.subject}
+                              label="Copy the subject"
+                            />
+                          )}
+                        </header>
+                        <input
+                          id="wr-subject"
+                          className="piece-input"
+                          value={w.edit.subject}
+                          maxLength={300}
+                          disabled={busy}
+                          onChange={(e) =>
+                            w.setEdit({ ...w.edit!, subject: e.target.value })
+                          }
+                        />
+                      </section>
+                      <section className="piece" data-lead>
+                        <header className="piece-head">
+                          <label className="piece-title" htmlFor="wr-body">
+                            {["Email", w.active && versionLabel(w.active)]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </label>
+                          <CopyButton
+                            text={w.edit.body}
+                            label="Copy the email"
+                            rich
+                          />
+                        </header>
+                        <textarea
+                          id="wr-body"
+                          className="piece-area"
+                          value={w.edit.body}
+                          disabled={busy}
+                          onChange={(e) =>
+                            w.setEdit({ ...w.edit!, body: e.target.value })
+                          }
+                        />
+                        {w.edited && (
+                          <p className="piece-note">
+                            Edited by hand: saved as the next version when it
+                            goes, and Revise builds on it.
+                          </p>
+                        )}
+                      </section>
+                    </>
+                  ) : (
                     <Piece
-                      title="Subject"
-                      text={w.letter.subject}
-                      copy="Copy the subject"
+                      title={[
+                        email ? "Email" : "Cover letter",
+                        w.active && versionLabel(w.active),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      text={w.letter.cover_letter_markdown}
+                      copy={email ? "Copy the email" : "Copy the cover letter"}
+                      note={terms(w.letter)}
+                      rich={email}
+                      lead
                     />
                   )}
-                  <Piece
-                    title={[
-                      email ? "Email" : "Cover letter",
-                      w.active && versionLabel(w.active),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    text={w.letter.cover_letter_markdown}
-                    copy={email ? "Copy the email" : "Copy the cover letter"}
-                    note={terms(w.letter)}
-                    rich={email}
-                    lead
-                  />
                   {w.answers.map((a, i) => (
                     <Piece
                       key={i}
@@ -183,6 +247,17 @@ export function Writer({
                     />
                   ))}
                 </div>
+              )}
+
+              {email && w.letter && (
+                <MailSend
+                  m={m}
+                  writing={w.edit}
+                  emails={w.proposal?.emails ?? []}
+                  portalUrl={w.portalUrl}
+                  busy={busy}
+                  now={now}
+                />
               )}
 
               {w.questions.length > 0 && !busy && (
@@ -224,6 +299,29 @@ export function Writer({
                     </select>
                   </label>
                 )}
+                {/* An email is signed with its sender's name: picked before it is written. */}
+                {!w.letter &&
+                  email &&
+                  m.mailboxes &&
+                  m.mailboxes.length > 0 && (
+                    <label className="wr-as">
+                      <span>From</span>
+                      <select
+                        value={m.senderId}
+                        onChange={(e) => void m.chooseSender(e.target.value)}
+                        disabled={busy}
+                      >
+                        {!m.senderId && (
+                          <option value="">No mailbox yet</option>
+                        )}
+                        {m.mailboxes.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name ? `${b.name} · ${b.email}` : b.email}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
 
                 <textarea
                   ref={box}
@@ -231,8 +329,7 @@ export function Writer({
                   value={w.instruction}
                   onChange={(e) => w.setInstruction(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
-                      void w.write();
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) write();
                   }}
                   disabled={busy}
                   aria-label={w.letter ? "What to change" : "What to lead with"}
@@ -285,7 +382,7 @@ export function Writer({
                     type="button"
                     className="go"
                     disabled={!w.ready}
-                    onClick={() => void w.write()}
+                    onClick={write}
                   >
                     {w.letter ? <WandSparkles /> : <Sparkles />}
                     {w.letter

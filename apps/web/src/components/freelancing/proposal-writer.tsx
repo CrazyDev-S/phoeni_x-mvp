@@ -56,8 +56,13 @@ export function ProposalWriter({
   profileId: string | null;
   /** The version the editor holds now; a new instruction revises it. */
   active: ProposalVersion | null;
-  /** The editor's writing now, hand edits included. */
-  writing: () => { subject: string; cover_letter_markdown: string; answers: ProposalAnswer[] };
+  /** The editor's writing now, hand edits included, and an email's sender, who signs it. */
+  writing: () => {
+    subject: string;
+    cover_letter_markdown: string;
+    answers: ProposalAnswer[];
+    mailbox_id?: string | null;
+  };
   /** Put a version into the editor. */
   onApply: (version: ProposalVersion) => void;
   /** The proposal changed on the server: a draft landed, or a version was deleted. */
@@ -113,11 +118,12 @@ export function ProposalWriter({
   const ready = !state.running && (instruction.trim().length > 0 || !hasLetter);
   function send() {
     if (!ready) return;
-    const current = writing();
+    const { mailbox_id, ...current } = writing();
     void generation.start("/api/v1/freelancing/proposals/generate", {
       job_id: proposal.job_id,
       proposal_id: proposal.id,
       profile_id: profileId,
+      mailbox_id: mailbox_id ?? null,
       based_on_id: active?.id ?? null,
       current: current.cover_letter_markdown.trim() ? current : null,
       instruction: instruction.trim() || null,

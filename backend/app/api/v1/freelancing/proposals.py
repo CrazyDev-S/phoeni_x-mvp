@@ -18,9 +18,6 @@ from app.core.timezone import utc_now
 from app.freelancing.capture import extras as job_extras
 from app.freelancing.proposals import engine
 from app.freelancing.proposals.engine import VERSION
-from app.llm.provider import LLMRequest
-from app.llm.streaming import streamed_turn
-from app.models.user import User
 from app.freelancing.proposals.versions import (
     delete_version,
     record_save,
@@ -28,9 +25,10 @@ from app.freelancing.proposals.versions import (
     versions,
 )
 from app.freelancing.services import jobs
-from app.freelancing.services.tracking import ensure_track, set_stage, untrack
+from app.freelancing.services.tracking import ensure_track, proposal_submitted, set_stage, untrack
 from app.llm.factory import get_provider
-from app.llm.provider import MissingCredentialError
+from app.llm.provider import LLMRequest, MissingCredentialError
+from app.llm.streaming import streamed_turn
 from app.models.enums import FreelanceTrackStage, GenerationKind, ProposalKind, ProposalStatus
 from app.models.freelancing import (
     FreelanceJob,
@@ -40,6 +38,8 @@ from app.models.freelancing import (
     ProposalVersion,
 )
 from app.models.generation import Generation
+from app.models.mail import Mailbox
+from app.models.user import User
 from app.schemas.common import Page
 from app.schemas.freelancing import (
     AnswerRegenIn,
@@ -54,6 +54,7 @@ from app.schemas.freelancing import (
     ProposalVersions,
 )
 from app.services.generation import enqueue, idempotency_key
+from app.shared.mail import outbox
 
 router = APIRouter(prefix="/proposals", tags=["freelancing: proposals"])
 
@@ -71,6 +72,15 @@ async def _job(session: Session, user: CurrentUser, job_id: uuid.UUID) -> Freela
     row = await jobs.get_job(session, job_id)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    return row
+
+
+async def _mailbox(session: Session, user: CurrentUser, mailbox_id: uuid.UUID | None) -> Mailbox | None:
+    if mailbox_id is None:
+        return None
+    row = await session.scalar(select(Mailbox).where(Mailbox.id == mailbox_id, Mailbox.user_id == user.id))
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Mailbox not found")
     return row
 
 
@@ -115,12 +125,14 @@ async def _out(session: Session, rows: list[Proposal]) -> list[ProposalOut]:
         for job in await session.scalars(select(FreelanceJob).where(FreelanceJob.id.in_(job_ids)))
     }
     focused = await jobs.focused_at(session, rows[0].user_id, job_ids)
+    emails = await outbox.of_proposals(session, [r.id for r in rows if r.kind is ProposalKind.EMAIL])
     return [
         ProposalOut.model_validate(row).model_copy(
             update={
                 "job": _brief(by_id[row.job_id], focused.get(row.job_id))
                 if row.job_id in by_id
-                else None
+                else None,
+                "emails": emails.get(row.id, []),
             }
         )
         for row in rows
@@ -184,6 +196,7 @@ async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session
     """Queue the next draft: the first from the posting (and the profile, if one is picked), or a revision of ``based_on_id``."""
     job = await _job(session, user, body.job_id)
     profile = await _profile(session, user, body.profile_id)
+    sender = await _mailbox(session, user, body.mailbox_id)
     try:
         # Said now rather than a minute into the run.
         await get_provider(session, user.id, "heavy")
@@ -223,6 +236,8 @@ async def generate_proposal(body: ProposalGenerateIn, user: CurrentUser, session
         )
         session.add(proposal)
         await session.flush()
+    if sender is not None:
+        proposal.mailbox_id = sender.id
     await jobs.focus(session, user.id, job)
 
     generation = await enqueue(
@@ -289,6 +304,8 @@ async def update_proposal(
     data.pop("version_id", None)
     if "profile_id" in data and data["profile_id"] is not None:
         await _profile(session, user, uuid.UUID(data["profile_id"]))
+    if "mailbox_id" in data and data["mailbox_id"] is not None:
+        await _mailbox(session, user, uuid.UUID(data["mailbox_id"]))
     if data.get("status") == ProposalStatus.SUBMITTED.value and row.submitted_at is None:
         row.submitted_at = utc_now()
     letter_before = row.cover_letter_markdown
@@ -325,15 +342,7 @@ async def submit_proposal(proposal_id: uuid.UUID, user: CurrentUser, session: Se
 
 
 async def _mark_submitted(session: Session, user: CurrentUser, row: Proposal) -> None:
-    job = await _job(session, user, row.job_id)
-    track = await ensure_track(session, user.id, job)
-    track.proposal_id = row.id
-    track.bid_type = row.bid_type
-    track.bid_amount = row.bid_amount
-    if track.connects_spent is None:
-        track.connects_spent = row.connects_estimate
-    if track.stage in (FreelanceTrackStage.FOCUSED, FreelanceTrackStage.PROPOSAL_DRAFTED):
-        await set_stage(session, track, FreelanceTrackStage.SUBMITTED, reason="proposal submitted")
+    await proposal_submitted(session, user.id, row, await _job(session, user, row.job_id), reason="proposal submitted")
 
 
 @router.post("/{proposal_id}/answer", response_model=AnswerRegenOut)

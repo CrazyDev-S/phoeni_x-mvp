@@ -1539,6 +1539,329 @@
   animation: spin 900ms linear infinite;
 }
 
+/* The email, editable by hand, and sending it from the card. */
+
+.piece-input,
+.wr .piece-area {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: 3px 0 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.5;
+  transition:
+    border-color 120ms ease,
+    box-shadow 160ms ease,
+    background 120ms ease;
+}
+
+.piece-input {
+  height: 26px;
+  font-weight: 600;
+}
+
+.wr .piece-area {
+  min-height: 150px;
+  max-height: 260px;
+  resize: vertical;
+}
+
+.piece-input:hover,
+.wr .piece-area:hover {
+  border-color: var(--line);
+}
+
+.piece-input:focus,
+.wr .piece-area:focus {
+  outline: none;
+  border-color: rgba(52, 209, 177, 0.6);
+  background: rgba(0, 0, 0, 0.26);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+
+.ms {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(41, 37, 36, 0.55);
+  animation: unfold 220ms ease both;
+}
+
+.ms-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ms-label {
+  flex: none;
+  width: 30px;
+  padding-top: 6px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.ms-line select {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ms-line select:focus {
+  outline: none;
+  border-color: rgba(52, 209, 177, 0.6);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+
+.ms-line > .link,
+.ms-dim {
+  padding-top: 5px;
+  font-size: 12px;
+}
+
+.ms-dim {
+  color: var(--subtle);
+}
+
+.ms-note {
+  margin: -2px 0 0 38px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ms-note[data-tone="warn"] {
+  color: #fbbf24;
+}
+
+.ms-note[data-tone="bad"] {
+  color: #f87171;
+}
+
+.ms-to {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  min-height: 26px;
+  box-sizing: border-box;
+  padding: 2px 3px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--raise);
+  cursor: text;
+  transition:
+    border-color 120ms ease,
+    box-shadow 160ms ease;
+}
+
+.ms-to:focus-within {
+  border-color: rgba(52, 209, 177, 0.6);
+  box-shadow: 0 0 0 3px var(--teal-soft);
+}
+
+.ms-to[data-stuck="true"] {
+  border-color: rgba(248, 113, 113, 0.7);
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.16);
+}
+
+.ms-to input {
+  all: unset;
+  flex: 1;
+  min-width: 90px;
+  height: 20px;
+  padding: 0 3px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.ms-to input::placeholder {
+  color: var(--subtle);
+}
+
+.ms-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 1px 0 6px;
+  border-radius: 5px;
+  background: var(--teal-soft);
+  color: var(--text);
+  font-size: 11.5px;
+  animation: pop 180ms ease both;
+}
+
+.ms-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-chip button {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.ms-chip button:hover {
+  background: rgba(250, 250, 249, 0.1);
+  color: var(--text);
+}
+
+.ms-chip svg {
+  width: 11px;
+  height: 11px;
+}
+
+.ms-found,
+.ms-sent {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ms-found::before {
+  content: "Found on Upwork";
+  margin: 0 0 2px;
+  color: var(--subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ms-pick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 24px;
+  padding: 0 4px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.ms-pick:hover {
+  background: rgba(250, 250, 249, 0.05);
+}
+
+.ms-pick[data-busy="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.ms-pick input {
+  margin: 0;
+  accent-color: var(--teal);
+}
+
+.ms-addr {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-tag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(250, 250, 249, 0.07);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.ms-tag[data-status="verified"] {
+  background: var(--teal-soft);
+  color: var(--teal);
+}
+
+.ms-tag[data-status="likely"] {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fbbf24;
+}
+
+.ms-sent {
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+}
+
+.ms-sent-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  font-size: 11.5px;
+  animation: slide-in 200ms ease both;
+}
+
+.ms-sent-line svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.ms-sent-line .ms-addr {
+  flex: 0 1 auto;
+  font-size: 11.5px;
+}
+
+.ms-state {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-sent-line[data-tone="ok"] svg,
+.ms-sent-line[data-tone="go"] svg {
+  color: var(--teal);
+}
+
+.ms-sent-line[data-tone="wait"] svg {
+  color: var(--muted);
+}
+
+.ms-sent-line[data-tone="bad"] svg,
+.ms-sent-line[data-tone="bad"] .ms-state {
+  color: #f87171;
+}
+
 @keyframes rise {
   from {
     opacity: 0;

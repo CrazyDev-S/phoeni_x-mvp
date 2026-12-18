@@ -272,6 +272,14 @@ UPGRADES = (
     "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS sent_at",
     "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS sent_from",
     "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS message_id",
+    # 2026-12: a mailbox has its sender's name; an Upwork email (a proposal) has its
+    # sender, and the outbox email it became points back at it.
+    "ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS name text NOT NULL DEFAULT ''",
+    "ALTER TABLE proposals ADD COLUMN IF NOT EXISTS mailbox_id uuid "
+    "REFERENCES mailboxes(id) ON DELETE SET NULL",
+    "ALTER TABLE outbox_emails ADD COLUMN IF NOT EXISTS proposal_id uuid "
+    "REFERENCES proposals(id) ON DELETE SET NULL",
+    "CREATE INDEX IF NOT EXISTS ix_outbox_emails_proposal_id ON outbox_emails (proposal_id)",
 )
 
 

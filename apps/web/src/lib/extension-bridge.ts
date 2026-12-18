@@ -182,3 +182,17 @@ export function testMailbox(mailbox: {
 }): Promise<Asked<MailboxTest>> {
   return ask<MailboxTest>("mail:test", { mailbox }, TEST_MS);
 }
+
+/** How a mailbox stands in this browser, as the extension reads its webmail tab. */
+export interface MailboxCheck {
+  id: string;
+  state: "ready" | "other-account" | "signed-out" | "changed" | "no-tab" | "asleep";
+  detail: string;
+}
+
+/** Have the extension read each mailbox's webmail tab: open, signed in as it, able to write. It clicks nothing. */
+export function checkMailboxes(
+  mailboxes: { id: string; provider: string; email: string }[],
+): Promise<Asked<MailboxCheck[]>> {
+  return ask<MailboxCheck[]>("mail:check", { mailboxes }, 20_000);
+}

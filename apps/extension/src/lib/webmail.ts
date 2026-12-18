@@ -395,3 +395,75 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
       : `${name}'s Send button didn't send. Its page may have changed.`,
   );
 }
+
+/** How a webmail page stands for a mailbox, as `probeInPage` reads it. */
+export interface Probe {
+  state: "ready" | "other-account" | "signed-out" | "changed";
+  detail: string;
+}
+
+/**
+ * Injected with `executeScript`, so it is self-contained. It only looks, and
+ * clicks nothing: is the page signed in, as the mailbox, with the button for a
+ * new message where sending looks for it?
+ */
+export function probeInPage(job: {
+  provider: Provider;
+  name: string;
+  from: string;
+}): Probe {
+  const shown = (el: Element | null | undefined): el is HTMLElement =>
+    !!el && el.getClientRects().length > 0;
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const said = (el: Element) =>
+    flat(
+      `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("data-tooltip") ?? ""} ${el.getAttribute("title") ?? ""}`,
+    );
+  const buttons = [
+    ...document.querySelectorAll<HTMLElement>('[role="button"], button, a'),
+  ].filter(shown);
+  const from = job.from.toLowerCase();
+  const compose =
+    (job.provider === "gmail" && shown(document.querySelector('[gh="cm"]'))) ||
+    buttons.some((el) =>
+      /^(compose|new (mail|email|message))\b/i.test(
+        said(el) || flat(el.innerText),
+      ),
+    );
+  if (!compose) {
+    const signIn = buttons.some((el) =>
+      /^sign in\b/i.test(flat(el.innerText) || said(el)),
+    );
+    return signIn
+      ? {
+          state: "signed-out",
+          detail: `${job.name} is open but signed out. Sign in as ${job.from}.`,
+        }
+      : {
+          state: "changed",
+          detail: `${job.name} is open, but its New mail button isn't where PhoeniX looks. It may still be loading, or its page changed.`,
+        };
+  }
+  const named =
+    document.title.toLowerCase().includes(from) ||
+    [...document.querySelectorAll("[aria-label]")].some((el) =>
+      (el.getAttribute("aria-label") ?? "").toLowerCase().includes(from),
+    );
+  if (named)
+    return {
+      state: "ready",
+      detail: `Signed in as ${job.from}, ready to send.`,
+    };
+  if (job.provider === "gmail") {
+    const account = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(document.title)?.[0];
+    return {
+      state: "other-account",
+      detail: `This Gmail tab is signed in to ${account ?? "another account"}. Open Gmail as ${job.from}.`,
+    };
+  }
+  // Outlook's page may name its account nowhere PhoeniX can read.
+  return {
+    state: "ready",
+    detail: `${job.name} is open and signed in. Its page doesn't say which account, so check it is ${job.from}.`,
+  };
+}

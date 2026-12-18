@@ -2,13 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Copy, ExternalLink, Eye, Mail, RotateCcw, Save, Send, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, Eye, RotateCcw, Save, Send, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDelete } from "@/components/confirm-delete";
+import { EmailSend } from "@/components/freelancing/email-send";
 import { ErrorAlert } from "@/components/error-alert";
 import { ProposalRead } from "@/components/freelancing/proposal-read";
 import { ProposalWriter } from "@/components/freelancing/proposal-writer";
@@ -37,6 +38,7 @@ import {
   formatBudget,
   invalidateFreelancing,
   PROPOSAL_STATUS_LABEL,
+  statusLabel,
   timeAgo,
   type FreelancerProfile,
   type Proposal,
@@ -51,6 +53,7 @@ import {
   type ProposalVersion,
   type ProposalVersions,
 } from "@/lib/proposal-writer";
+import { NO_NAME, resign } from "@/lib/mail";
 import { copyStyled } from "@/lib/text-styles";
 import { cn } from "@/lib/utils";
 
@@ -68,6 +71,9 @@ function ProposalEditor({ id }: { id: string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: key,
     queryFn: () => request<Proposal>(`/api/v1/freelancing/proposals/${id}`),
+    // Quick while an email goes out, so it reads Sent as soon as it has.
+    refetchInterval: (q) =>
+      q.state.data?.emails?.some((e) => e.status === "queued" || e.status === "sending") ? 4_000 : false,
   });
   const profiles = useQuery({
     queryKey: ["freelancing", "profiles"],
@@ -88,6 +94,7 @@ function ProposalEditor({ id }: { id: string }) {
   const [connects, setConnects] = useState("");
   const [status, setStatus] = useState<ProposalStatus>("draft");
   const [profileId, setProfileId] = useState("");
+  const [mailboxId, setMailboxId] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [regenningAnswer, setRegenningAnswer] = useState<number | null>(null);
@@ -109,6 +116,7 @@ function ProposalEditor({ id }: { id: string }) {
     setConnects(data.connects_estimate == null ? "" : String(data.connects_estimate));
     setStatus(data.status);
     setProfileId(data.profile_id ?? "");
+    setMailboxId(data.mailbox_id);
     setActiveId(data.version_id);
     setDirty(false);
   }, [data]);
@@ -133,8 +141,9 @@ function ProposalEditor({ id }: { id: string }) {
     [data?.version_id],
   );
 
+  // `over` saves what the page is about to show, before its state has caught up.
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (over?: { cover_letter_markdown: string; mailbox_id: string }) =>
       request<Proposal>(`/api/v1/freelancing/proposals/${id}`, {
         method: "PATCH",
         body: JSON.stringify({
@@ -146,7 +155,9 @@ function ProposalEditor({ id }: { id: string }) {
           connects_estimate: connects.trim() === "" ? null : Number(connects),
           status,
           profile_id: profileId || null,
+          ...(data?.kind === "email" ? { mailbox_id: mailboxId } : {}),
           version_id: activeId,
+          ...over,
         }),
       }),
     onSuccess: (next) => {
@@ -256,26 +267,16 @@ function ProposalEditor({ id }: { id: string }) {
                 </Button>
               }
             />
-            <Button variant="outline" onClick={() => save.mutate()} disabled={save.isPending}>
+            <Button variant="outline" onClick={() => save.mutate(undefined)} disabled={save.isPending}>
               {save.isPending ? <Spinner /> : <Save />}
               Save
             </Button>
-            {email && (
-              <Button
-                variant="outline"
-                disabled={save.isPending || !letter.trim()}
-                title="Pick the client's addresses and send it from your own mailbox"
-                onClick={async () => {
-                  // Saved first: Email sends this posting's newest email as it is stored.
-                  await save.mutateAsync();
-                  router.push(`/freelancing/email?job=${data.job_id}`);
-                }}
-              >
-                <Mail />
-                Send to client
-              </Button>
-            )}
-            <Button variant="brand" onClick={() => submit.mutate()} disabled={submit.isPending || !letter.trim()}>
+            <Button
+              variant={email ? "outline" : "brand"}
+              onClick={() => submit.mutate()}
+              disabled={submit.isPending || !letter.trim()}
+              title={email ? "Sent it yourself, outside PhoeniX" : undefined}
+            >
               {submit.isPending ? <Spinner /> : <Send />}
               {email ? "Mark sent" : "Mark submitted"}
             </Button>
@@ -293,7 +294,7 @@ function ProposalEditor({ id }: { id: string }) {
             proposal={data}
             profileId={profileId || null}
             active={active}
-            writing={() => ({ subject, cover_letter_markdown: letter, answers })}
+            writing={() => ({ subject, cover_letter_markdown: letter, answers, mailbox_id: mailboxId })}
             onApply={applyVersion}
             onChanged={onChanged}
           />
@@ -446,6 +447,25 @@ function ProposalEditor({ id }: { id: string }) {
         </div>
 
         <aside className="min-w-0 space-y-3">
+          {email && (
+            <EmailSend
+              proposal={data}
+              senderId={mailboxId}
+              onSender={(next, previous) => {
+                setMailboxId(next.id);
+                setLetter((body) => resign(body, previous?.name, next.name));
+                setDirty(true);
+              }}
+              writable={Boolean(subject.trim() && letter.trim())}
+              unsigned={letter.includes(NO_NAME)}
+              beforeSend={async (sender) => {
+                // Signed by its sender, never as [Your name], and stored as it goes.
+                const signed = resign(letter, null, sender.name);
+                if (dirty || signed !== letter || sender.id !== data.mailbox_id)
+                  await save.mutateAsync({ cover_letter_markdown: signed, mailbox_id: sender.id });
+              }}
+            />
+          )}
           {active && <ProposalRead version={active} />}
 
           <Panel>
@@ -586,7 +606,7 @@ function ProposalEditor({ id }: { id: string }) {
                   <SelectContent>
                     {(Object.keys(PROPOSAL_STATUS_LABEL) as ProposalStatus[]).map((s) => (
                       <SelectItem key={s} value={s}>
-                        {PROPOSAL_STATUS_LABEL[s].label}
+                        {statusLabel(s, data.kind)}
                       </SelectItem>
                     ))}
                   </SelectContent>

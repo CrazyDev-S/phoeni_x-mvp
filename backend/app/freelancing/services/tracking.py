@@ -117,6 +117,29 @@ async def set_stage(
     await session.flush()
 
 
+async def proposal_submitted(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    proposal: Proposal,
+    job: FreelanceJob,
+    *,
+    reason: str,
+    actor: str = "user",
+) -> None:
+    """The proposal went out, submitted on Upwork or sent as an email: it is marked so, and its posting's track follows."""
+    proposal.status = ProposalStatus.SUBMITTED
+    if proposal.submitted_at is None:
+        proposal.submitted_at = utc_now()
+    track = await ensure_track(session, user_id, job)
+    track.proposal_id = proposal.id
+    track.bid_type = proposal.bid_type
+    track.bid_amount = proposal.bid_amount
+    if track.connects_spent is None:
+        track.connects_spent = proposal.connects_estimate
+    if track.stage in (FreelanceTrackStage.FOCUSED, FreelanceTrackStage.PROPOSAL_DRAFTED):
+        await set_stage(session, track, FreelanceTrackStage.SUBMITTED, reason=reason, actor=actor)
+
+
 async def summary(session: AsyncSession, user_id: uuid.UUID) -> TrackSummary:
     rows = await session.execute(
         select(FreelanceJobTrack.stage, func.count())

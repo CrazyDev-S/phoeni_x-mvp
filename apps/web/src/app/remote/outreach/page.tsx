@@ -33,7 +33,7 @@ import {
 } from "@/lib/outreach";
 
 // Mailboxes are Email's: every feature sends from the same ones.
-const MAILBOXES = "/remote/email?tab=mailboxes";
+const MAILBOXES = "/remote/email";
 
 const FILTERS: {
   id: string;

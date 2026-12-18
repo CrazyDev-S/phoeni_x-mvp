@@ -5,8 +5,8 @@ list, and each address gets its company researched, the user's resume fitted
 to that company, and an email written for them to read, edit and send from
 their own mailbox.
 
-1. **Mailboxes** are Email's (`docs/email.md`): the user's own webmail, which
-   the PhoeniX extension sends from in the user's own tab. A list picks one.
+1. **Mailboxes** are Email's accounts (`docs/email.md`): the user's own webmail,
+   which the PhoeniX extension sends from in the user's own tab. A list picks one.
 2. **The list** (`sheet.py`): `.xlsx` or `.csv`, any layout. Addresses are found
    in every cell, several to a cell. A header row, when there is one, names the
    other columns (name, company, website, title) by their words. Duplicates and
@@ -31,7 +31,8 @@ their own mailbox.
    their matching skills and similar work at earlier employers; availability
    for a call even with no opening. It runs on the heavy model. The sign-off
    comes from the resume header.
-7. **Send**: into Email's one outbox (`docs/email.md`), then one email per
+7. **Send**: from one of the user's email accounts (`docs/email.md`) into the
+   one outbox, then one email per
    mailbox every 45 seconds, within its 24-hour limit, with the fitted resume
    attached as a PDF in the portal's chosen look. Once a contact's email is in
    the outbox, its outbox status (queued, sending, sent, failed) is the

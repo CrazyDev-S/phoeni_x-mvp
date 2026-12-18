@@ -8,6 +8,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import type { Tone } from "@/components/status-badge";
 import type { ClientIdentity } from "@/lib/client-finder";
+import type { SentEmail } from "@/lib/mail";
 
 // --- The shared job list ---------------------------------------------------------------
 
@@ -422,6 +423,10 @@ export interface Proposal {
   submitted_at: string | null;
   /** The writer's version the letter was last set from. */
   version_id: string | null;
+  /** An email's sender: it is signed with this mailbox's name and goes from it. */
+  mailbox_id: string | null;
+  /** An email's sends, oldest first; none for a cover letter. */
+  emails: SentEmail[];
   created_at: string;
   updated_at: string;
   job: JobBrief | null;
@@ -535,6 +540,11 @@ export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, { label: string; tone
   submitted: { label: "Submitted", tone: "ok" },
   archived: { label: "Archived", tone: "neutral" },
 };
+
+/** A status as it reads for this kind: an email submitted is an email sent. */
+export function statusLabel(status: ProposalStatus, kind: ProposalKind): string {
+  return kind === "email" && status === "submitted" ? "Sent" : PROPOSAL_STATUS_LABEL[status].label;
+}
 
 // --- helpers ----------------------------------------------------------------------------
 

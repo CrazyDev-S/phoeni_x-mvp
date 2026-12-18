@@ -5,9 +5,7 @@ import {
   RotateCw,
   UserSearch,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-
-import { getSettings } from "@/lib/api";
+import { useState } from "react";
 
 import type { WatchState } from "@/lib/upwork-watch";
 
@@ -35,12 +33,15 @@ export function Client({
   open,
   onOpen,
   onFind,
+  onEmail,
 }: {
   state: WatchState;
   now: number;
   open: boolean;
   onOpen: (open: boolean) => void;
   onFind: () => Promise<void>;
+  /** Open the writer on Email, to write to them and send it from here. */
+  onEmail: () => void;
 }) {
   const [starting, setStarting] = useState(false);
   const { client_identity: found, client_search: search } = state;
@@ -50,12 +51,6 @@ export function Client({
     search?.running && search.by && !search.by.you ? search.by.name : null;
   const contacts = found?.contacts ?? [];
   const ways = channelCount(contacts);
-  // Email in the portal: pick a found address or type one, sent from the user's own webmail tab.
-  const [portalUrl, setPortalUrl] = useState("");
-  useEffect(
-    () => void getSettings().then((s) => setPortalUrl(s.portalUrl)),
-    [],
-  );
 
   const find = async () => {
     onOpen(true);
@@ -176,18 +171,15 @@ export function Client({
                 label="Copy every way to reach them"
               />
             )}
-            {portalUrl && (
-              <a
-                className="icon"
-                href={`${portalUrl}/freelancing/email?job=${state.job_id}`}
-                target="_blank"
-                rel="noreferrer"
-                aria-label="Email them"
-                title="Email them: pick or type the address, and it goes from your own Gmail or Outlook tab"
-              >
-                <Mail />
-              </a>
-            )}
+            <button
+              type="button"
+              className="icon"
+              onClick={onEmail}
+              aria-label="Email them"
+              title="Email them: write it here and send it from your own Gmail or Outlook tab"
+            >
+              <Mail />
+            </button>
             <button
               type="button"
               className="icon"

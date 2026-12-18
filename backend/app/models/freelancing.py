@@ -371,6 +371,10 @@ class Proposal(PrimaryKey, Timestamps, Base):
         PGUUID(as_uuid=True),
         ForeignKey("proposal_versions.id", ondelete="SET NULL", use_alter=True),
     )
+    # An email's sender: the writer signs with this mailbox's name, and it goes from it.
+    mailbox_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("mailboxes.id", ondelete="SET NULL")
+    )
 
 
 class ProposalVersion(PrimaryKey, Timestamps, Base):

@@ -6,9 +6,9 @@
  *   extension -> { source: "phoenix-extension", type: `${type}:started`, id }  at once
  *   extension -> { source: "phoenix-extension", type: `${type}:done`, id, result }  null when it failed
  *
- * "mail:hello", "mail:send" and "mail:test" are Email: is the extension here
- * (and which webmail tabs are open), send the outbox now, and send a mailbox a
- * test email (`lib/mail`). "upwork:check" is the job list's Refresh; "upwork:profile"
+ * "mail:hello", "mail:send", "mail:test" and "mail:check" are Email: is the
+ * extension here (and which webmail tabs are open), send the outbox now, send a
+ * mailbox a test email, and read how each mailbox stands (`lib/mail`). "upwork:check" is the job list's Refresh; "upwork:profile"
  * reads a freelancer's Upwork profile for the profile form (`lib/upwork-profile`);
  * "upwork:client" has the card on a posting the portal just opened find its
  * client (`lib/upwork-watch`).
@@ -21,6 +21,7 @@ export const PORTAL_REQUESTS = [
   "mail:hello",
   "mail:send",
   "mail:test",
+  "mail:check",
 ] as const;
 
 export interface PortalRequest {
@@ -29,6 +30,7 @@ export interface PortalRequest {
   id: string;
   url?: unknown;
   mailbox?: unknown;
+  mailboxes?: unknown;
 }
 
 /** Requests from a newer portal are not ours to answer: silence tells it to say so. */
@@ -41,6 +43,15 @@ export function isPortalRequest(data: unknown): data is PortalRequest {
   );
 }
 
-export function reply(request: PortalRequest, phase: "started" | "done", result?: unknown) {
-  return { source: "phoenix-extension", type: `${request.type}:${phase}`, id: request.id, result };
+export function reply(
+  request: PortalRequest,
+  phase: "started" | "done",
+  result?: unknown,
+) {
+  return {
+    source: "phoenix-extension",
+    type: `${request.type}:${phase}`,
+    id: request.id,
+    result,
+  };
 }

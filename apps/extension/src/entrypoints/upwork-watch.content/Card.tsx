@@ -120,6 +120,8 @@ function Watching({
   const now = useNow();
   const [pending, setPending] = useState<boolean | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
+  // The client row asked to email them: the writer opens on Email.
+  const [emailAsked, setEmailAsked] = useState(0);
   const notify = pending ?? state.notify;
   // Asked from the portal: the client row is what this page was opened for.
   useEffect(() => {
@@ -205,6 +207,10 @@ function Watching({
         open={tool === "client"}
         onOpen={opener("client")}
         onFind={onFindClient}
+        onEmail={() => {
+          setEmailAsked((n) => n + 1);
+          setTool("writer");
+        }}
       />
       <Portfolio
         state={state}
@@ -217,6 +223,8 @@ function Watching({
         jobId={state.job_id}
         open={tool === "writer"}
         onOpen={opener("writer")}
+        emailAsked={emailAsked}
+        now={now}
       />
 
       <footer className="foot">

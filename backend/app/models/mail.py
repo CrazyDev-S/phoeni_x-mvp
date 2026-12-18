@@ -51,6 +51,8 @@ class Mailbox(PrimaryKey, Timestamps, Base):
     # for work or school (Microsoft 365). Each is its own web app.
     provider: Mapped[str] = mapped_column(Text, nullable=False)
     email: Mapped[str] = mapped_column(CITEXT, nullable=False)
+    # The sender's name: an email written to go from this mailbox is signed with it.
+    name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     # Most messages in any 24 hours: providers cap a mailbox, and a burst reads as spam.
     daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, server_default="40")
     # When the extension last sent from it.
@@ -61,8 +63,8 @@ class Mailbox(PrimaryKey, Timestamps, Base):
 
 
 class OutboxEmail(PrimaryKey, Timestamps, Base):
-    """One email to one address, from wherever it was written: an Upwork posting's
-    client, or a contact on an Outreach list."""
+    """One email to one address, from wherever it was written: an email to an Upwork
+    posting's client (a proposal of kind email), or a contact on an Outreach list."""
 
     __tablename__ = "outbox_emails"
     __table_args__ = (
@@ -86,6 +88,10 @@ class OutboxEmail(PrimaryKey, Timestamps, Base):
     about: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     job_id: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("freelance_jobs.id", ondelete="SET NULL"), index=True
+    )
+    # An Upwork email is a proposal of kind email: the proposal shows how its sending went.
+    proposal_id: Mapped[uuid.UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("proposals.id", ondelete="SET NULL"), index=True
     )
     # One email per contact: sending it again reuses this row.
     outreach_contact_id: Mapped[uuid.UUID | None] = mapped_column(

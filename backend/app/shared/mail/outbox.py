@@ -30,6 +30,7 @@ from app.core.timezone import utc_now
 from app.db.session import SessionLocal
 from app.models.enums import OutboxStatus as S
 from app.models.mail import Mailbox, OutboxEmail
+from app.schemas.mail import SentEmail
 
 log = logging.getLogger("outbox")
 
@@ -178,3 +179,35 @@ async def busy(session: AsyncSession, *where) -> bool:
     return bool(
         await session.scalar(select(func.count()).where(OutboxEmail.status == S.SENDING, *where))
     )
+
+
+def shown(email: OutboxEmail, mailbox_email: str | None) -> SentEmail:
+    """An email as the feature it came from shows it."""
+    return SentEmail(
+        id=email.id,
+        to_email=email.to_email,
+        to_name=email.to_name,
+        status=email.status,
+        problem=email.problem,
+        mailbox_id=email.mailbox_id,
+        from_email=email.sent_from or mailbox_email or "",
+        created_at=email.created_at,
+        send_after=email.send_after,
+        sent_at=email.sent_at,
+    )
+
+
+async def of_proposals(session: AsyncSession, proposal_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[SentEmail]]:
+    """Each email proposal's emails, oldest first: one per address it went to."""
+    if not proposal_ids:
+        return {}
+    rows = await session.execute(
+        select(OutboxEmail, Mailbox.email)
+        .outerjoin(Mailbox, Mailbox.id == OutboxEmail.mailbox_id)
+        .where(OutboxEmail.proposal_id.in_(proposal_ids))
+        .order_by(OutboxEmail.created_at)
+    )
+    out: dict[uuid.UUID, list[SentEmail]] = {}
+    for email, mailbox_email in rows.all():
+        out.setdefault(email.proposal_id, []).append(shown(email, mailbox_email))
+    return out

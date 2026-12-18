@@ -8,6 +8,11 @@ import { useState } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
+import {
+  SenderSelect,
+  defaultSender,
+  rememberSender,
+} from "@/components/shared/email/sender-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -35,6 +40,7 @@ import {
   type PortfolioLink,
   type ProposalKind,
 } from "@/lib/freelancing";
+import { MAIL_KEY, mail } from "@/lib/mail";
 import { proposalPath } from "@/lib/routes";
 
 const NO_PROFILE = "__none";
@@ -73,6 +79,7 @@ export function NewProposalDialog({
   const [kind, setKind] = useState<ProposalKind>(initialKind);
   const [profile, setProfile] = useState(NO_PROFILE);
   const [instruction, setInstruction] = useState("");
+  const [sender, setSender] = useState<string | null>(null);
   // Each opening starts on the form it was opened for.
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
@@ -91,9 +98,17 @@ export function NewProposalDialog({
     enabled: open,
   });
 
+  const mailboxes = useQuery({
+    queryKey: MAIL_KEY,
+    queryFn: mail.mailboxes,
+    enabled: open,
+  });
+
   const jobs = focused.data?.items ?? [];
   const chosenJob = job || jobId || "";
   const email = kind === "email";
+  const accounts = mailboxes.data ?? [];
+  const from = sender ?? defaultSender(accounts)?.id ?? null;
   // Picked on the preselected posting; another posting picked here has none.
   const cited = chosenJob === jobId ? references : [];
 
@@ -105,6 +120,7 @@ export function NewProposalDialog({
           job_id: chosenJob,
           kind,
           profile_id: profile === NO_PROFILE ? null : profile,
+          mailbox_id: email ? from : null,
           instruction: instruction.trim() || null,
           references: cited,
         }),
@@ -189,6 +205,37 @@ export function NewProposalDialog({
                 </Select>
               )}
             </FormField>
+            {email && (
+              <FormField
+                label="From"
+                hint={
+                  accounts.length
+                    ? "Signed with this account's name, and sent from it."
+                    : undefined
+                }
+              >
+                {(control) =>
+                  accounts.length ? (
+                    <SenderSelect
+                      {...control}
+                      mailboxes={accounts}
+                      value={from}
+                      onChange={(box) => {
+                        setSender(box.id);
+                        rememberSender(box);
+                      }}
+                    />
+                  ) : (
+                    <p className="text-muted-foreground text-[13px]">
+                      No email account yet: it is signed as your profile.{" "}
+                      <Link href="/freelancing/email" className="text-foreground underline underline-offset-2">
+                        Register one
+                      </Link>
+                    </p>
+                  )
+                }
+              </FormField>
+            )}
             <FormField
               label={email ? "To and lead with" : "Lead with"}
               hint={

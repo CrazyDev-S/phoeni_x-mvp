@@ -39,6 +39,7 @@ from app.models.freelancing import (
     ProposalVersion,
 )
 from app.models.generation import Generation
+from app.models.mail import Mailbox
 from app.models.user import User, UserSettings
 from app.services.generation import emit, emit_now, record_calls
 
@@ -79,6 +80,8 @@ async def run_proposal_generation(session, generation: Generation) -> None:
             else computed
         )
     user = await session.get(User, user_id)
+    # An email signs with its sender's name: the mailbox it goes from.
+    sender = await session.get(Mailbox, proposal.mailbox_id) if email and proposal.mailbox_id else None
 
     provider = await get_provider(session, user_id, "heavy", pinned=engine.MODEL)
     settings = await session.get(UserSettings, user_id)
@@ -117,6 +120,7 @@ async def run_proposal_generation(session, generation: Generation) -> None:
                         current=_current(kind, payload.get("current")),
                         instruction=instruction or ("Write the email." if email else "Write the proposal."),
                         bid=engine.bid_text(*bid) if bid else None,
+                        sign_as=sender.name if sender else None,
                     ),
                 }
             ],

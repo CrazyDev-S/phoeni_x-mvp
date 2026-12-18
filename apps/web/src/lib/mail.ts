@@ -1,8 +1,9 @@
 /**
- * Email: the user's mailboxes, the one outbox every feature sends through, and
- * sending to the addresses found for Upwork postings' clients
- * (`/api/v1/shared/email`). The PhoeniX extension sends each email in the
- * user's own webmail tab, as they would by hand.
+ * Email: the user's mailboxes (registered, connected, tested and checked here)
+ * and sending an email from them (`/api/v1/shared/email`). The PhoeniX
+ * extension writes and sends each email in the user's own webmail tab, as they
+ * would by hand. What became of an email shows where it was written: on its
+ * proposal, or on its Outreach list.
  */
 import { request } from "@/lib/api";
 import { type MailTab, sendOutboxNow } from "@/lib/extension-bridge";
@@ -13,33 +14,33 @@ export type OutboxStatus = "queued" | "sending" | "sent" | "failed";
 /** The user's own webmail, which the PhoeniX extension sends from in this browser. */
 export interface Mailbox {
   id: string;
+  /** The sender's name: an email going from this mailbox is signed with it. */
+  name: string;
   provider: Provider;
   email: string;
   daily_limit: number;
+  /** When a test email last went from it. */
   verified_at: string | null;
+  /** Why it is held: the extension couldn't send from it. Its emails wait. */
   problem: string;
+  last_sent_at: string | null;
   sent_today: number;
 }
 
 export interface MailboxForm {
+  name: string;
   provider: Provider;
   email: string;
   daily_limit: number;
 }
 
-export interface OutboxEmail {
+/** One email of a proposal: what became of it. */
+export interface SentEmail {
   id: string;
   to_email: string;
   to_name: string;
-  subject: string;
-  body: string;
   status: OutboxStatus;
   problem: string;
-  source: "upwork" | "outreach";
-  about: string;
-  job_id: string | null;
-  outreach_list_id: string | null;
-  outreach_contact_id: string | null;
   mailbox_id: string | null;
   from_email: string;
   created_at: string;
@@ -47,13 +48,9 @@ export interface OutboxEmail {
   sent_at: string | null;
 }
 
-export interface MailOverview {
-  mailboxes: Mailbox[];
-  outbox: OutboxEmail[];
-}
-
 export type RecipientStatus = "verified" | "likely" | "seen" | "unconfirmed";
 
+/** An address found for a posting's client, offered on the To line. */
 export interface Recipient {
   address: string;
   name: string;
@@ -63,27 +60,14 @@ export interface Recipient {
   last: { status: OutboxStatus; at: string } | null;
 }
 
-export interface UpworkClient {
-  job_id: string;
-  upwork_id: string;
-  title: string;
-  company: string;
-  person: string;
-  found_at: string | null;
-  recipients: Recipient[];
-  draft: { proposal_id: string; subject: string; body: string } | null;
-}
-
 export interface SendForm {
+  proposal_id: string;
   mailbox_id: string;
-  job_id: string;
-  subject: string;
-  body: string;
   recipients: { address: string; name: string }[];
 }
 
 export const MAIL_KEY = ["mail"];
-export const UPWORK_MAIL_KEY = ["mail", "upwork"];
+export const recipientsKey = (jobId: string) => ["mail", "recipients", jobId];
 
 const BASE = "/api/v1/shared/email";
 const call = <T>(path: string, method: string, body?: unknown) =>
@@ -99,29 +83,29 @@ const thenSend = async <T>(work: Promise<T>): Promise<T> => {
 };
 
 export const mail = {
-  overview: () => request<MailOverview>(BASE),
-  upwork: () => request<UpworkClient[]>(`${BASE}/upwork`),
-  /** One posting's client, addresses found or not. */
-  upworkClient: (jobId: string) =>
-    request<UpworkClient>(`${BASE}/upwork/${jobId}`),
+  mailboxes: () => request<Mailbox[]>(BASE),
+  addMailbox: (body: MailboxForm) => call<Mailbox>("/mailboxes", "POST", body),
+  changeMailbox: (id: string, body: { name?: string; daily_limit?: number }) =>
+    call<Mailbox>(`/mailboxes/${id}`, "PATCH", body),
+  resumeMailbox: (id: string) =>
+    thenSend(call<Mailbox>(`/mailboxes/${id}/resume`, "POST")),
+  removeMailbox: (id: string) => call<void>(`/mailboxes/${id}`, "DELETE"),
+
+  /** What the finders found for the posting's client, for the To line. */
+  recipients: (jobId: string) =>
+    call<Recipient[]>(`/recipients/${jobId}`, "GET"),
+  /** An email proposal as it is stored, one email to each address. */
   send: (form: SendForm) =>
     thenSend(
-      call<{ queued: OutboxEmail[]; skipped: string[] }>("/send", "POST", form),
+      call<{ queued: SentEmail[]; skipped: string[] }>("/send", "POST", form),
     ),
   retry: (id: string, mailboxId?: string) =>
     thenSend(
-      call<OutboxEmail>(`/outbox/${id}/retry`, "POST", {
+      call<SentEmail>(`/outbox/${id}/retry`, "POST", {
         mailbox_id: mailboxId ?? null,
       }),
     ),
   cancel: (id: string) => call<void>(`/outbox/${id}`, "DELETE"),
-
-  addMailbox: (body: MailboxForm) => call<Mailbox>("/mailboxes", "POST", body),
-  changeMailbox: (id: string, dailyLimit: number) =>
-    call<Mailbox>(`/mailboxes/${id}`, "PATCH", { daily_limit: dailyLimit }),
-  resumeMailbox: (id: string) =>
-    thenSend(call<Mailbox>(`/mailboxes/${id}/resume`, "POST")),
-  removeMailbox: (id: string) => call<void>(`/mailboxes/${id}`, "DELETE"),
 };
 
 /** The webmail the extension can send from; the address picks one as it is typed. */
@@ -158,4 +142,56 @@ export function hasTab(mailbox: Mailbox, tabs: MailTab[]): boolean {
       tab.provider === mailbox.provider &&
       (tab.email === null || tab.email === mailbox.email.toLowerCase()),
   );
+}
+
+/** The mailbox's own inbox, to open in this browser: Gmail opens the account asked for. */
+export function webmailUrl(mailbox: Mailbox): string {
+  if (mailbox.provider === "gmail")
+    return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox.email)}`;
+  return mailbox.provider === "outlook"
+    ? "https://outlook.live.com/mail/"
+    : "https://outlook.office.com/mail/";
+}
+
+/** What became of a proposal's emails, in a few words: who it reached, what waits, what failed. */
+export function sendsSummary(
+  emails: SentEmail[],
+): { text: string; tone: "ok" | "warn" | "bad" } | null {
+  if (!emails.length) return null;
+  const sent = emails.filter((e) => e.status === "sent");
+  const waiting = emails.filter(
+    (e) => e.status === "queued" || e.status === "sending",
+  ).length;
+  const failed = emails.filter((e) => e.status === "failed").length;
+  const parts = [
+    sent.length === 1 ? `Sent to ${sent[0]!.to_email}` : "",
+    sent.length > 1 ? `Sent to ${sent.length}` : "",
+    waiting ? `${waiting} waiting` : "",
+    failed ? `${failed} failed` : "",
+  ].filter(Boolean);
+  return {
+    text: parts.join(" · "),
+    tone: failed ? "bad" : waiting ? "warn" : "ok",
+  };
+}
+
+/** The writer's sign-off when it knows no name. */
+export const NO_NAME = "[Your name]";
+
+/**
+ * The body signed by `to`: where `from` (the sender it was signed by) last
+ * appears, the sign-off, else the writer's [Your name]. Unchanged when neither
+ * is there.
+ */
+export function resign(
+  body: string,
+  from: string | null | undefined,
+  to: string,
+): string {
+  for (const old of [from, NO_NAME]) {
+    if (!old || !to || old === to) continue;
+    const at = body.lastIndexOf(old);
+    if (at >= 0) return body.slice(0, at) + to + body.slice(at + old.length);
+  }
+  return body;
 }

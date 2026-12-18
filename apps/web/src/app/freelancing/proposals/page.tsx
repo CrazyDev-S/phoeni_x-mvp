@@ -21,12 +21,15 @@ import {
   formatBudget,
   invalidateFreelancing,
   PROPOSAL_STATUS_LABEL,
+  statusLabel,
   timeAgo,
   type JobCard,
   type Proposal,
   type ProposalStatus,
 } from "@/lib/freelancing";
+import { sendsSummary } from "@/lib/mail";
 import { proposalPath } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 
 const FILTERS: ("all" | ProposalStatus)[] = ["all", "draft", "ready", "submitted", "archived"];
 
@@ -44,6 +47,24 @@ function bidText(p: Proposal): string {
   const amount =
     p.bid_type === "hourly" ? `${money(p.bid_amount, p.bid_currency)}/hr` : money(p.bid_amount, p.bid_currency);
   return [amount, p.connects_estimate != null ? `${p.connects_estimate} connects` : null].filter(Boolean).join(" · ");
+}
+
+/** A cover letter's bid; an email's sends: who it reached, what waits, what failed. */
+function BidOrSent({ proposal: p }: { proposal: Proposal }) {
+  if (p.kind !== "email") return <>{bidText(p)}</>;
+  const sends = sendsSummary(p.emails ?? []);
+  if (!sends) return <span className="text-muted-foreground font-normal">-</span>;
+  return (
+    <span
+      title={p.emails.map((e) => `${e.to_email}: ${e.status}`).join("\n")}
+      className={cn(
+        "block truncate text-xs",
+        sends.tone === "ok" ? "text-success" : sends.tone === "bad" ? "text-destructive" : "text-warning",
+      )}
+    >
+      {sends.text}
+    </span>
+  );
 }
 
 export default function ProposalsPage() {
@@ -167,7 +188,7 @@ function ProposalsList() {
               <TableRow className="hover:bg-transparent">
                 <TableHead>Posting</TableHead>
                 <TableHead>Status</TableHead>
-                <TableHead>Bid</TableHead>
+                <TableHead>Bid or sent</TableHead>
                 <TableHead>Updated</TableHead>
                 <TableHead className="w-8">
                   <span className="sr-only">Actions</span>
@@ -202,10 +223,12 @@ function ProposalsList() {
                   </TableCell>
                   <TableCell>
                     <StatusBadge tone={p.status === "submitted" ? "ok" : p.status === "ready" ? "brand" : "neutral"}>
-                      {PROPOSAL_STATUS_LABEL[p.status]?.label || p.status}
+                      {statusLabel(p.status, p.kind)}
                     </StatusBadge>
                   </TableCell>
-                  <TableCell className="font-medium tabular-nums">{bidText(p)}</TableCell>
+                  <TableCell className="max-w-56 font-medium tabular-nums">
+                    <BidOrSent proposal={p} />
+                  </TableCell>
                   <TableCell className="text-muted-foreground text-xs">{timeAgo(p.updated_at)}</TableCell>
                   {/* The dialog renders in a portal, but its clicks still bubble here, not to the row. */}
                   <TableCell className="py-0 pr-1.5" onClick={(e) => e.stopPropagation()}>

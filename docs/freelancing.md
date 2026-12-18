@@ -487,7 +487,9 @@ or `email` (an email to the client, with a `subject`). It is fixed when the
 row is made, and every version of the row is written in that form, so a
 posting can carry both. The portal's draft dialog, the job panel's **Draft
 proposal** / **Draft email** buttons and the extension's watch card all
-offer the switch; `GET /proposals?kind=` lists one form.
+offer the switch; `GET /proposals?kind=` lists one form. An email is sent
+from its card or its page, from one of the user's email accounts, whose name
+signs it (`mailbox_id`; `docs/email.md`).
 
 In the extension the writer lives on the **client watch card** on Upwork
 (`upwork-watch.content/Writer.tsx`), as the row under the related portfolio,

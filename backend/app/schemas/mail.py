@@ -15,24 +15,31 @@ Provider = Literal["gmail", "outlook", "office"]
 
 
 class MailboxIn(BaseModel):
+    # The sender's name: what an email going from this mailbox is signed with.
+    name: str = Field(min_length=1, max_length=120)
     provider: Provider
     email: EmailStr
     daily_limit: int = Field(default=40, ge=1, le=500)
 
 
 class MailboxPatch(BaseModel):
-    daily_limit: int = Field(ge=1, le=500)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    daily_limit: int | None = Field(default=None, ge=1, le=500)
 
 
 class MailboxOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    name: str
     provider: Provider
     email: str
     daily_limit: int
+    # When a test email last went from it.
     verified_at: datetime | None
+    # Why it is held: the extension could not send from it. Its emails wait while set.
     problem: str
+    last_sent_at: datetime | None
     sent_today: int = 0
 
 
@@ -83,22 +90,17 @@ class DeliveryIn(BaseModel):
     problem: str = Field(default="", max_length=500)
 
 
-# --- the outbox, as the portal shows it ---------------------------------------------
+# --- an email as the feature it came from shows it -----------------------------------
 
 
-class OutboxRow(BaseModel):
+class SentEmail(BaseModel):
+    """One email of a proposal, as the proposal shows how its sending went."""
+
     id: uuid.UUID
     to_email: str
     to_name: str
-    subject: str
-    body: str
     status: OutboxStatus
     problem: str
-    source: Literal["upwork", "outreach"]
-    about: str
-    job_id: uuid.UUID | None
-    outreach_list_id: uuid.UUID | None = None
-    outreach_contact_id: uuid.UUID | None
     mailbox_id: uuid.UUID | None
     # The mailbox it goes from, or went from.
     from_email: str
@@ -107,17 +109,12 @@ class OutboxRow(BaseModel):
     sent_at: datetime | None
 
 
-class MailOut(BaseModel):
-    mailboxes: list[MailboxOut]
-    outbox: list[OutboxRow]
-
-
 class RetryIn(BaseModel):
     # Send it from another mailbox; None keeps the one it had.
     mailbox_id: uuid.UUID | None = None
 
 
-# --- Upwork clients ---------------------------------------------------------------
+# --- sending an email to an Upwork posting's client -------------------------------------
 
 
 class LastSent(BaseModel):
@@ -126,6 +123,8 @@ class LastSent(BaseModel):
 
 
 class Recipient(BaseModel):
+    """An address found for a posting's client, offered on the To line."""
+
     address: str
     # The person's name, or the company's for a company address.
     name: str
@@ -138,39 +137,21 @@ class Recipient(BaseModel):
     last: LastSent | None = None
 
 
-class Draft(BaseModel):
-    proposal_id: uuid.UUID
-    subject: str
-    body: str
-
-
-class UpworkClient(BaseModel):
-    job_id: uuid.UUID
-    upwork_id: str
-    title: str
-    company: str
-    person: str
-    found_at: str | None
-    recipients: list[Recipient]
-    # This user's newest email for the posting, from the writer.
-    draft: Draft | None = None
-
-
 class RecipientIn(BaseModel):
     address: EmailStr
     name: str = Field(default="", max_length=160)
 
 
 class SendIn(BaseModel):
+    """Send an email proposal as it is stored: its subject and body, saved first."""
+
+    proposal_id: uuid.UUID
     mailbox_id: uuid.UUID
-    job_id: uuid.UUID
-    subject: str = Field(min_length=1, max_length=200)
-    body: str = Field(min_length=1, max_length=20_000)
-    # Each picked address gets its own email.
+    # Each address gets its own email.
     recipients: list[RecipientIn] = Field(min_length=1, max_length=25)
 
 
 class SendOut(BaseModel):
-    queued: list[OutboxRow]
-    # Addresses left out because an email to them is already in the outbox.
+    queued: list[SentEmail]
+    # Addresses left out because an email to them is already waiting.
     skipped: list[str]

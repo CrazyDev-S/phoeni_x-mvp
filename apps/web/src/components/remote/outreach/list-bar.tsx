@@ -101,7 +101,7 @@ export function ListBar({
         </Select>
         {overview.mailboxes.length === 0 ? (
           <Button asChild variant="outline">
-            <Link href="/remote/email?tab=mailboxes">
+            <Link href="/remote/email">
               <MailPlus />
               Add a mailbox
             </Link>
