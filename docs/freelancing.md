@@ -233,8 +233,8 @@ under "Writing a proposal".
 ## Who the client is
 
 **Find the client** on the watch card (`upwork-watch.content/Client.tsx`,
-under the counts) names the posting's client and finds their LinkedIn. On
-click the content script reads everything the page holds
+under the counts) names the posting's client and collects every way to reach
+them. On click the content script reads everything the page holds
 (`harvestPage` in `packages/upwork-page/src/page-text.ts`): the text with its hidden parts
 (clamped descriptions, collapsed sections, tooltips, alt text) and every link
 that leaves Upwork, hidden ones included. On a search's slide-over it reads
@@ -248,22 +248,125 @@ the page text, its outside links, any email addresses, and the store as
 `path: value` lines with record ids dropped. It queues a `client_identity`
 generation. The worker opens up to eight of the page's outside links,
 including web addresses written in the text, and adds each page's title,
-description, emails and LinkedIn links to the evidence, since a client's own
-site usually links its LinkedIn. Then the search model (Haiku 5.5 or GPT-6
-Luna) works the clues: names, product, website, city and timezone, industry,
-and what freelancers wrote in past reviews. It returns the person who
-posted. When only the company can be named, it returns the company's top
-people instead (CTO, CFO, CEO or founder, whoever runs it), each with their
-title, then the company page.
+description, emails and the ways to reach on it to the evidence. Then the
+search model (Haiku 5.5 or GPT-6 Luna) works the clues: names, product,
+website, city and timezone, industry, and what freelancers wrote in past
+reviews. It returns contacts: the person who posted, or, when only the
+company can be named, its top people (founder, CEO, CTO, president,
+chairman, managing director or owner), then the company itself. A company
+that is only a lead still gets its leaders: the confidence speaks for the
+company, and its leaders are its own. When the answer still names a company
+and no person, a second, focused search (`client_leaders`, eight searches)
+looks for who runs it: the register (Companies House for UK companies), the
+About or Team page, its LinkedIn page, Crunchbase and the press, then each
+person's own LinkedIn. A leader something names is kept even with no channel
+yet: their name and the company's domain are enough for the email finder.
+If that search fails, the lookup keeps what the first one found. Each
+contact has **channels**: LinkedIn, email, WhatsApp, Telegram, phone,
+Discord, a booking link, X, Instagram, Facebook, GitHub, YouTube, TikTok,
+Skype, website.
 
-A model can write a LinkedIn address it never saw. Every address is
-normalized (`/in/` is a person, `/company/` a company page) and checked against
-the search results, the page and its linked pages. One none of them showed is
-kept with `seen: false` and shown as **Unconfirmed**. The answer (`person`,
-`company`, `summary`, `confidence`, `clues`, `linkedin`) is stored on the shared
-row (`freelance_jobs.client_identity`). Running, joining a teammate's lookup,
+`app/shared/channels.py` writes every channel one way, whether it came as a
+link (`wa.me/…`, `t.me/…`, `tel:`, `discord.gg/…`, a Calendly page) or as a
+handle or number the model read. Share buttons, posts and videos aren't
+channels. Each channel is checked three ways, and `seen: true` means one of
+them showed it:
+
+1. The search results, the page and its linked pages.
+2. The page the model names as its source, opened by the worker (search
+   results reach the code only as addresses and titles, so a number read on
+   an app store listing is confirmed here). LinkedIn, X, Instagram, Facebook
+   and TikTok answer a bot with a login wall and are skipped.
+3. Each website a search showed is read, its home page plus up to two contact
+   or about pages. Its links, the accounts it declares its own (schema.org
+   `sameAs`, its `twitter:site` handle), the numbers written with a country
+   code and the emails at its own domain are added to the contact the site
+   belongs to.
+
+A channel none of them showed stays with `seen: false` and its chip is dashed
+(**Unconfirmed** on hover). The answer (`person`, `company`, `summary`,
+`confidence`, `clues`, `contacts`) is stored on the shared row
+(`freelance_jobs.client_identity`). Running, joining a teammate's lookup,
 errors and **Find again** work as for the related portfolio, and the watch
 reply carries `client_identity` and `client_search`.
+
+On the card (`upwork-watch.content/Reach.tsx`) the collapsed row shows which
+kinds of channel there are as a stack of brand marks, plus their count. When
+open, the card widens, and each contact lists its channels as chips: a click
+opens the chat, profile or mail app, and each chip has its own copy. Copy in
+the footer copies every contact as text.
+
+**Find client** in the job list's panel (`components/freelancing/job-client.tsx`)
+starts the same lookup from the portal, because only the posting's own page
+holds what the finder reads:
+
+- **In the desktop app,** `lib/upwork-browser/find-client.ts` brings the
+  posting's tab forward. It waits until the tab's client watch has read the
+  page, then sends the page and the store as above. The tab's side bar opens
+  its Client row for it.
+- **In a browser,** the portal opens the posting in a new tab and sends
+  `upwork:client` to the extension. The background keeps that wish for three
+  minutes (`findClientOnOpen`). The first page read of that posting gets
+  `find: "client"` in its watch reply. The card then comes out of its pill,
+  opens the Client row and runs the finder. Without the extension, a toast
+  says to click **Find the client** on the card.
+
+Once found, the button shows the client's name and opens the same contacts
+under the action row.
+
+### Their email
+
+Each person with a LinkedIn profile, or with a full name when the client
+finder knows the company's email domain (`client_identity.domain`), has a mail
+button (`upwork-watch.content/Emails.tsx`). It calls
+`POST /api/v1/shared/email-finder/find` through the API relay with the
+profile's address, the name and the domain. `chain.find_emails` runs our own
+finder first and the free keys only when ours can't verify. Each address
+carries a status: **Verified** or **Likely**. A raw guess is never shown.
+
+**Our own finder** (`app/shared/email_finder/own.py`) works from a name and a
+domain and spends nothing:
+
+1. A domain with no MX record takes no email, so it gets no address.
+2. A real address of this very person on the domain's record (published on a
+   page the client finder read, or verified earlier by a contact service) is
+   **Verified**, with where it came from ("Published on acme.com").
+3. Otherwise `names.py` reads the domain's known addresses, each with its
+   owner's name, for the pattern the company uses (`first.last`, `first`,
+   `flast`, `firstlast`, …; accents, titles and particles handled). When two
+   or more agree on one pattern, the address it makes for this person is
+   **Likely** ("Pattern of 3").
+
+No mail server is asked: this server's port 25 stays closed (the team's
+decision), so a pattern address is never called verified.
+
+What a domain teaches is shared (`email_domains`): its real addresses with
+their owners' names. They come from the client finder (named addresses at the
+company domain its search saw, each confirmed like a channel) and from the
+contact services. So every lookup makes the next one at that company better.
+
+**The free keys** (`chain.py`) ask the user's own contact services in turn,
+with the keys saved in **Settings → Email finder**: Apollo (work and personal
+emails), then Prospeo, Bytemine and Hunter (work emails). They stop at the
+first verified address. Each adapter in `services/` keeps only what its
+service marks verified (Apollo `verified`, Prospeo `VERIFIED`, Bytemine
+`found` with `smtp_result: valid`, Hunter `valid`), never guessed, catch-all or
+unknown answers. A verified address from a service replaces a likely one of
+ours. A gmail-style domain makes an address personal, whatever the service
+calls it.
+
+Emails are stored once per person for the whole team (`linkedin_contacts`,
+keyed by the normalized profile address from `app/shared/linkedin.py`). A
+verified address is final. A likely one is looked at again on the next click,
+since the domain may have learned more by then. The row is locked during a lookup, so
+a teammate clicking the same person waits and reads the result instead of
+paying again. A service that found nothing for a person isn't asked about them
+again for 90 days. A key that ran out of credits is left alone for a day. A
+refused key stays out of the chain until a new one is saved. Keys are sealed
+per user in `email_service_keys`, like AI provider keys. Found emails ride
+along on each contact's `emails` in the watch reply, so a teammate's card
+shows them without clicking. An address in that list isn't repeated as a chip.
+Adding a service is one module in `services/` with a `SERVICE`.
 
 ## Upgrading a database from the job-source era
 

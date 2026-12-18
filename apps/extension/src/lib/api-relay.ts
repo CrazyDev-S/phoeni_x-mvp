@@ -8,14 +8,19 @@
  * regenerated screening answer can take longer. While a call is out, its port
  * pings, and every message resets the worker's idle timer.
  *
- * Only the proposal writer's endpoints pass, so a content script reaches no
- * more of the account than the card needs.
+ * Only the proposal writer's endpoints and the email finder's lookup pass, so
+ * a content script reaches no more of the account than the card needs.
  */
 import { api, ApiError, type Call } from "./api";
 
 const PORT = "phoenix:api";
 const PING_MS = 15_000;
-const ALLOWED = ["/api/v1/freelancing/proposals", "/api/v1/freelancing/profiles", "/api/v1/generations/"];
+const ALLOWED = [
+  "/api/v1/freelancing/proposals",
+  "/api/v1/freelancing/profiles",
+  "/api/v1/generations/",
+  "/api/v1/shared/email-finder/find",
+];
 
 type Ask = { path: string; method?: string; body?: string } | { ping: true };
 type Reply = { ok: true; data: unknown } | { ok: false; status: number; code: string; message: string };

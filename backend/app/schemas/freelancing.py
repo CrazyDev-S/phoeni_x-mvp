@@ -17,6 +17,7 @@ from app.models.enums import (
     ProposalStatus,
 )
 from app.schemas.common import ORMModel, Page
+from app.schemas.email_finder import FoundEmail
 
 # --- Capture: the browser extension registers what it sees on Upwork -------------
 
@@ -206,27 +207,47 @@ class SearchRun(BaseModel):
     error: str | None = None
 
 
-class ClientLinkedIn(BaseModel):
-    url: str
-    kind: Literal["person", "company"]
-    name: str = ""
-    # "Posted this job", or their title at the client's company ("CTO", "Founder & CEO").
-    role: str = ""
-    # How the evidence ties this profile to the client, in a sentence.
-    why: str = ""
-    # A search result or the page showed this address; false is the model's lead, unconfirmed.
+class ClientChannel(BaseModel):
+    """One way to reach a contact: see ``shared.channels``."""
+
+    type: Literal[
+        "linkedin", "email", "whatsapp", "telegram", "phone", "discord", "booking", "x", "instagram",
+        "facebook", "github", "youtube", "tiktok", "skype", "website", "other",
+    ]  # fmt: skip
+    # What the card shows: "@acme", "+1 555 010 2030", "calendly.com/jane".
+    value: str
+    # What a click opens (https://, mailto:, tel:); empty for a bare handle.
+    url: str = ""
+    # The page or search result that showed it.
+    source: str = ""
+    # A search result or a page read showed it; false is the model's lead, unconfirmed.
     seen: bool = False
 
 
+class ClientContact(BaseModel):
+    kind: Literal["person", "company"]
+    name: str = ""
+    # "Posted this job", their title at the client's company ("CTO", "Founder & CEO"), or "Company".
+    role: str = ""
+    # How the evidence ties them to the client, in a sentence.
+    why: str = ""
+    # Most direct first: LinkedIn, email, WhatsApp, Telegram, phone, Discord, booking, socials, site.
+    channels: list[ClientChannel] = Field(default_factory=list)
+    # Verified emails the email finder has for this person, anyone's lookup (shared.email_finder).
+    emails: list[FoundEmail] = Field(default_factory=list)
+
+
 class ClientIdentity(BaseModel):
-    """Who a posting's client is and their LinkedIn: see ``freelancing.client_finder``."""
+    """Who a posting's client is and every way to reach them: see ``freelancing.client_finder``."""
 
     person: str = ""
     company: str = ""
     summary: str = ""
     confidence: Literal["high", "medium", "low", "none"] = "none"
     clues: list[str] = Field(default_factory=list)
-    linkedin: list[ClientLinkedIn] = Field(default_factory=list)
+    contacts: list[ClientContact] = Field(default_factory=list)
+    # The domain the company's addresses are at, for the email finder; empty when unknown.
+    domain: str = ""
     found_at: datetime
     found_by: Teammate | None = None
 

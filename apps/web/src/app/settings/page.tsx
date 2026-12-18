@@ -7,6 +7,7 @@ import {
   Cpu,
   KeyRound,
   LogOut,
+  Mail,
   Monitor,
   Moon,
   Palette,
@@ -25,6 +26,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 
 import { ServerForm } from "@/components/desktop/server-form";
+import { EmailFinderKeys } from "@/components/settings/email-finder";
 import { AutofillProfile } from "@/components/remote/autofill-profile-card";
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
@@ -120,6 +122,7 @@ const GENERATION_TOGGLES = [
 const SECTIONS = [
   { id: "profile", label: "Profile", Icon: UserRound },
   { id: "models", label: "Models", Icon: Cpu },
+  { id: "email-finder", label: "Email finder", Icon: Mail },
   { id: "generation", label: "Generation", Icon: Sparkles },
   { id: "autofill", label: "Autofill", Icon: Wand2 },
   { id: "extension", label: "Extension", Icon: Puzzle },
@@ -286,6 +289,10 @@ function SettingsSections() {
             <ApiKeys credentials={data.credentials} />
             <SubHead className="mt-4">Model tiers</SubHead>
             <ModelTiers data={data} models={models ?? []} onPatch={patch.mutate} />
+          </SettingsSection>
+
+          <SettingsSection id="email-finder" title="Email finder">
+            <EmailFinderKeys />
           </SettingsSection>
 
           <SettingsSection id="generation" title="Generation">

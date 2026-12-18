@@ -4,7 +4,15 @@ import { useState } from "react";
 import { copyStyled } from "@/lib/rich-text";
 
 /** Copies a value, and ticks for a moment. `rich` adds real bold for a mail app. */
-export function CopyButton({ text, label, rich }: { text: string; label: string; rich?: boolean }) {
+export function CopyButton({
+  text,
+  label,
+  rich,
+}: {
+  text: string;
+  label: string;
+  rich?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -16,7 +24,14 @@ export function CopyButton({ text, label, rich }: { text: string; label: string;
     }
   };
   return (
-    <button type="button" className="icon" data-done={copied} onClick={() => void copy()} aria-label={label} title={label}>
+    <button
+      type="button"
+      className="icon"
+      data-done={copied}
+      onClick={() => void copy()}
+      aria-label={label}
+      title={label}
+    >
       {copied ? <Check /> : <Copy />}
     </button>
   );

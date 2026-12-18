@@ -23,7 +23,8 @@ const PROMPT: Record<Kind, { first: string; revise: string }> = {
     revise: "What to change: shorter, lead with the multiplayer build…",
   },
   email: {
-    first: "Optional: who it's to and what to lead with, e.g. To Irene, irene@acme.com",
+    first:
+      "Optional: who it's to and what to lead with, e.g. To Irene, irene@acme.com",
     revise: "What to change: punchier subject, warmer hook…",
   },
 };
@@ -33,7 +34,15 @@ const PROMPT: Record<Kind, { first: string; revise: string }> = {
  * portfolio: one row until opened, then the draft to copy into Upwork's form
  * (or a mail app), revisions by instruction, and the picks above it cited.
  */
-export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; onOpen: (open: boolean) => void }) {
+export function Writer({
+  jobId,
+  open,
+  onOpen,
+}: {
+  jobId: string;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}) {
   const w = useWriter(jobId);
   const box = useRef<HTMLTextAreaElement>(null);
   const email = w.kind === "email";
@@ -41,7 +50,9 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
 
   /** A question the writer asked, into the instruction to answer. */
   const answer = (question: string) => {
-    w.setInstruction((text) => `${text.trimEnd()}${text.trim() ? "\n\n" : ""}${question}\n→ `);
+    w.setInstruction(
+      (text) => `${text.trimEnd()}${text.trim() ? "\n\n" : ""}${question}\n→ `,
+    );
     requestAnimationFrame(() => {
       const el = box.current;
       if (!el) return;
@@ -59,12 +70,30 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
         data-quiet={Boolean(w.letter)}
         aria-expanded={open}
         onClick={() => onOpen(!open)}
-        title={open ? "Hide the writer" : email ? "Write an email to the client" : "Write the proposal"}
+        title={
+          open
+            ? "Hide the writer"
+            : email
+              ? "Write an email to the client"
+              : "Write the proposal"
+        }
       >
-        {busy ? <LoaderCircle className="spin teal" /> : <PenLine className="teal" />}
-        <span className="row-title">{w.run?.label ?? (email ? "Email" : "Proposal")}</span>
+        {busy ? (
+          <LoaderCircle className="spin teal" />
+        ) : (
+          <PenLine className="teal" />
+        )}
+        <span className="row-title">
+          {w.run?.label ?? (email ? "Email" : "Proposal")}
+        </span>
         <span className="row-meta">
-          {w.run ? `${Math.round(w.run.percent)}%` : w.active ? versionLabel(w.active) : w.proposal === undefined ? "" : "Write"}
+          {w.run
+            ? `${Math.round(w.run.percent)}%`
+            : w.active
+              ? versionLabel(w.active)
+              : w.proposal === undefined
+                ? ""
+                : "Write"}
         </span>
         <ChevronDown className="row-chev" data-open={open} />
       </button>
@@ -74,12 +103,27 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
       {open && (
         <div className="fold wr">
           <div className="wr-top">
-            <div className="seg" data-kind={w.kind} role="group" aria-label="What to write">
-              <button type="button" aria-pressed={!email} disabled={busy} onClick={() => w.setKind("proposal")}>
+            <div
+              className="seg"
+              data-kind={w.kind}
+              role="group"
+              aria-label="What to write"
+            >
+              <button
+                type="button"
+                aria-pressed={!email}
+                disabled={busy}
+                onClick={() => w.setKind("proposal")}
+              >
                 <FileSignature />
                 Proposal
               </button>
-              <button type="button" aria-pressed={email} disabled={busy} onClick={() => w.setKind("email")}>
+              <button
+                type="button"
+                aria-pressed={email}
+                disabled={busy}
+                onClick={() => w.setKind("email")}
+              >
                 <Mail />
                 Email
               </button>
@@ -103,10 +147,25 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
           ) : (
             <>
               {w.letter && (
-                <div className="wr-out" key={w.letter.version_id ?? "letter"} data-arrived={w.arrived}>
-                  {email && w.letter.subject && <Piece title="Subject" text={w.letter.subject} copy="Copy the subject" />}
+                <div
+                  className="wr-out"
+                  key={w.letter.version_id ?? "letter"}
+                  data-arrived={w.arrived}
+                >
+                  {email && w.letter.subject && (
+                    <Piece
+                      title="Subject"
+                      text={w.letter.subject}
+                      copy="Copy the subject"
+                    />
+                  )}
                   <Piece
-                    title={[email ? "Email" : "Cover letter", w.active && versionLabel(w.active)].filter(Boolean).join(" · ")}
+                    title={[
+                      email ? "Email" : "Cover letter",
+                      w.active && versionLabel(w.active),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     text={w.letter.cover_letter_markdown}
                     copy={email ? "Copy the email" : "Copy the cover letter"}
                     note={terms(w.letter)}
@@ -133,7 +192,13 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
                     The writer asks
                   </p>
                   {w.questions.map((q) => (
-                    <button key={q} type="button" className="wr-ask" onClick={() => answer(q)} title="Answer it in the next instruction">
+                    <button
+                      key={q}
+                      type="button"
+                      className="wr-ask"
+                      onClick={() => answer(q)}
+                      title="Answer it in the next instruction"
+                    >
                       {q}
                     </button>
                   ))}
@@ -144,7 +209,11 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
                 {!w.letter && w.profiles.length > 0 && (
                   <label className="wr-as">
                     <span>Write as</span>
-                    <select value={w.profileId} onChange={(e) => w.setProfileId(e.target.value)} disabled={busy}>
+                    <select
+                      value={w.profileId}
+                      onChange={(e) => w.setProfileId(e.target.value)}
+                      disabled={busy}
+                    >
                       <option value="">No profile</option>
                       {w.profiles.map((p) => (
                         <option key={p.id} value={p.id}>
@@ -162,21 +231,32 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
                   value={w.instruction}
                   onChange={(e) => w.setInstruction(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void w.write();
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
+                      void w.write();
                   }}
                   disabled={busy}
                   aria-label={w.letter ? "What to change" : "What to lead with"}
-                  placeholder={w.letter ? PROMPT[w.kind].revise : PROMPT[w.kind].first}
+                  placeholder={
+                    w.letter ? PROMPT[w.kind].revise : PROMPT[w.kind].first
+                  }
                 />
 
                 {w.references.length > 0 && !busy && (
-                  <p className="wr-picks" title="Picked above. The draft aims at these as the target, never as your own work.">
+                  <p
+                    className="wr-picks"
+                    title="Picked above. The draft aims at these as the target, never as your own work."
+                  >
                     <FolderSearch />
                     <span>
-                      Uses {w.references.length} portfolio link{w.references.length === 1 ? "" : "s"}:{" "}
+                      Uses {w.references.length} portfolio link
+                      {w.references.length === 1 ? "" : "s"}:{" "}
                       {w.references.map((r) => r.name).join(", ")}
                     </span>
-                    <button type="button" className="link" onClick={() => w.setReferences([])}>
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => w.setReferences([])}
+                    >
                       Clear
                     </button>
                   </p>
@@ -185,7 +265,9 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
                 {w.run ? (
                   <div className="wr-run">
                     <span className="wr-bar">
-                      <span style={{ width: `${Math.max(3, w.run.percent)}%` }} />
+                      <span
+                        style={{ width: `${Math.max(3, w.run.percent)}%` }}
+                      />
                     </span>
                     <button
                       type="button"
@@ -199,9 +281,18 @@ export function Writer({ jobId, open, onOpen }: { jobId: string; open: boolean; 
                     </button>
                   </div>
                 ) : (
-                  <button type="button" className="go" disabled={!w.ready} onClick={() => void w.write()}>
+                  <button
+                    type="button"
+                    className="go"
+                    disabled={!w.ready}
+                    onClick={() => void w.write()}
+                  >
                     {w.letter ? <WandSparkles /> : <Sparkles />}
-                    {w.letter ? "Revise" : email ? "Write email" : "Write proposal"}
+                    {w.letter
+                      ? "Revise"
+                      : email
+                        ? "Write email"
+                        : "Write proposal"}
                   </button>
                 )}
               </div>
@@ -255,7 +346,11 @@ function Piece({
         )}
         {text && <CopyButton text={text} label={copy} rich={rich} />}
       </header>
-      {text ? <p className="piece-text">{text}</p> : <p className="piece-text dim">Not yet written.</p>}
+      {text ? (
+        <p className="piece-text">{text}</p>
+      ) : (
+        <p className="piece-text dim">Not yet written.</p>
+      )}
       {note && <p className="piece-note">{note}</p>}
     </section>
   );

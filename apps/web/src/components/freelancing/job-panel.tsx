@@ -21,6 +21,7 @@ import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type
 
 import { ErrorAlert } from "@/components/error-alert";
 import { useJobRead } from "@/components/freelancing/job-actions";
+import { ClientButton, ClientSection, useClientLookup } from "@/components/freelancing/job-client";
 import { JobDetailBody } from "@/components/freelancing/job-detail";
 import { FocusButton } from "@/components/freelancing/job-list";
 import {
@@ -237,6 +238,8 @@ export function JobPanel({
   const [drafting, setDrafting] = useState<ProposalKind | null>(null);
   // The posting whose related portfolio is open; walking to another closes it.
   const [portfolioFor, setPortfolioFor] = useState<string | null>(null);
+  // The posting whose client is open; walking to another closes it.
+  const [clientFor, setClientFor] = useState<string | null>(null);
   // The portfolio links picked for the next draft, for one posting at a time.
   const [picks, setPicks] = useState<{ jobId: string; links: PortfolioLink[] } | null>(null);
   const picked = picks?.jobId === jobId ? picks.links : [];
@@ -246,13 +249,18 @@ export function JobPanel({
     queryKey: ["freelancing", "job", jobId],
     queryFn: () => request<JobDetail>(`/api/v1/freelancing/jobs/${jobId}`),
     placeholderData: card as JobDetail | undefined,
-    // A portfolio search is running: watch for its list. Someone's extension
-    // is watching the client: keep the numbers live.
+    // A portfolio or client search is running: watch for its answer. Someone's
+    // extension is watching the client: keep the numbers live.
     refetchInterval: (query) =>
-      query.state.data?.portfolio_search?.running ? 3_000 : query.state.data?.watchers?.length ? 30_000 : false,
+      query.state.data?.portfolio_search?.running || query.state.data?.client_search?.running
+        ? 3_000
+        : query.state.data?.watchers?.length
+          ? 30_000
+          : false,
   });
   const job = detail.data;
   const portfolio = usePortfolioSearch(jobId, job);
+  const client = useClientLookup(job);
 
   const hide = useMutation({
     mutationFn: () => request<JobCard>(`/api/v1/freelancing/jobs/${jobId}/hide`, { method: job?.hidden_at ? "DELETE" : "POST" }),
@@ -433,6 +441,12 @@ export function JobPanel({
                   open={portfolioFor === jobId}
                   onOpenChange={(open) => setPortfolioFor(open ? jobId : null)}
                 />
+                <ClientButton
+                  job={job}
+                  lookup={client}
+                  open={clientFor === jobId}
+                  onOpenChange={(open) => setClientFor(open ? jobId : null)}
+                />
                 <Button asChild variant="outline" className="group/apply">
                   <UpworkLink href={applyUrl(job.upwork_id)}>
                     <Send className="text-brand transition-transform duration-200 group-hover/apply:translate-x-0.5 group-hover/apply:-translate-y-0.5 group-hover/apply:-rotate-6 motion-reduce:transition-none" />
@@ -449,6 +463,7 @@ export function JobPanel({
                   onPick={(links) => setPicks({ jobId, links })}
                 />
               )}
+              {clientFor === jobId && <ClientSection job={job} lookup={client} />}
               <JobDetailBody job={job} onDraft={() => setDrafting("proposal")} />
             </div>
           </>

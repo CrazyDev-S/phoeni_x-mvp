@@ -89,7 +89,8 @@ export type WatchMessage =
   | { type: "watch:client"; key: string; url: string; jobId: string; page: PageHarvest };
 
 export type WatchReply =
-  | { ok: true; state: WatchState }
+  /** `find`: the portal opened this posting to find its client, and this page is the first to read it. */
+  | { ok: true; state: WatchState; find?: "client" }
   | { ok: false; error: string; signedOut: boolean };
 
 /** Background -> content: a newer state for the posting, changed from another tab. */
@@ -114,6 +115,10 @@ const TEAM_MAX_SHOWN = 3;
 const UPWORK_TABS = "https://www.upwork.com/*";
 // tabId -> the posting it watches. Session storage: it outlives the worker, not the browser.
 const TABS_KEY = "watchTabs";
+// posting -> until when its next page read should find the client, as the portal asked.
+const FIND_KEY = "findClientOnOpen";
+// The portal opens the page as it asks; a page that has not read it by now never will.
+const FIND_WAIT_MS = 3 * 60_000;
 
 export function installWatch(): void {
   chrome.runtime.onMessage.addListener((message: WatchMessage, sender, sendResponse) => {
@@ -155,7 +160,9 @@ async function handle(message: WatchMessage, tab: chrome.tabs.Tab): Promise<Watc
       await shareWithTabs(message.key, state, tabId);
       return { ok: true, state };
     }
-    return { ok: true, state: await report(message, tab) };
+    const state = await report(message, tab);
+    const find = message.read === "page" && (await takeFind(message.key));
+    return find ? { ok: true, state, find: "client" } : { ok: true, state };
   } catch (error) {
     const signedOut = error instanceof ApiError && (error.status === 401 || error.code === "NO_TOKEN");
     return { ok: false, signedOut, error: error instanceof Error ? error.message : "Something went wrong" };
@@ -208,6 +215,30 @@ async function read(
   } catch {
     return null;
   }
+}
+
+/** The portal opened the posting at `url` in this browser: its card finds the client once it has read the page. */
+export async function findClientOnOpen(url: string): Promise<{ ok: true } | null> {
+  const key = jobKey(url);
+  if (!key) return null;
+  const wanted = await findsWanted();
+  await chrome.storage.session.set({ [FIND_KEY]: { ...wanted, [key]: Date.now() + FIND_WAIT_MS } });
+  return { ok: true };
+}
+
+/** Whether the portal asked for this posting's client: once, to the first page that reads it. */
+async function takeFind(key: string): Promise<boolean> {
+  const wanted = await findsWanted();
+  if (!(key in wanted)) return false;
+  delete wanted[key];
+  await chrome.storage.session.set({ [FIND_KEY]: wanted });
+  return true;
+}
+
+async function findsWanted(): Promise<Record<string, number>> {
+  const wanted = ((await chrome.storage.session.get(FIND_KEY))[FIND_KEY] as Record<string, number>) ?? {};
+  const now = Date.now();
+  return Object.fromEntries(Object.entries(wanted).filter(([, until]) => until > now));
 }
 
 async function tabWatches(): Promise<Record<string, TabWatch>> {

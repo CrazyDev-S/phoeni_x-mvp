@@ -22,6 +22,7 @@ import {
   type PortfolioLink,
 } from "@/lib/freelancing";
 import { upworkBrowser, useWatch, type TabView } from "@/lib/upwork-browser/browser";
+import { clientFindOf } from "@/lib/upwork-browser/find-client";
 import { cn } from "@/lib/utils";
 
 import { ClientTool } from "./client-tool";
@@ -90,7 +91,8 @@ function Loaded({
   watch: ReturnType<typeof useWatch>;
 }) {
   const portfolio = usePortfolioSearch(job.id, job);
-  const [tool, setTool] = useState<Tool | null>(null);
+  // The job list's panel asked for its client: that is what this tab opened for.
+  const [tool, setTool] = useState<Tool | null>(() => (clientFindOf(posting).starting ? "client" : null));
   const [picks, setPicks] = useState<PortfolioLink[]>([]);
   const setRead = useJobRead();
   const toggle = (which: Tool) => (open: boolean) => setTool(open ? which : null);

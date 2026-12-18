@@ -10,7 +10,7 @@ The URL space mirrors the product's shape:
                                              client watch and team alerts, focus,
                                              proposals, tracking)
     /api/v1/shared/...                       tools both categories use (calendar,
-                                             job maintenance, interview assist)
+                                             job maintenance, interview assist, email finder)
 
 Each category is its own package under ``app/api/v1``; a new endpoint goes in
 the package of the category it belongs to, and the prefix is added here once.
@@ -33,7 +33,7 @@ from app.api.v1.remote import (
     tailored_resumes,
     tailoring,
 )
-from app.api.v1.shared import interview, maintenance, meetings
+from app.api.v1.shared import email_finder, interview, maintenance, meetings
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -59,7 +59,7 @@ for module in (jobs, profile, profile_versions, proposals, tracking, watch):
     freelancing_router.include_router(module.router)
 
 shared_router = APIRouter(prefix="/shared")
-for module in (meetings, maintenance, interview):
+for module in (meetings, maintenance, interview, email_finder):
     shared_router.include_router(module.router)
 
 for category in (remote_router, freelancing_router, shared_router):

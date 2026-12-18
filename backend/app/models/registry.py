@@ -16,6 +16,7 @@ from app.models.application import (
 )
 from app.models.auto_apply import ApplyCompany, ApplyJob, AutoApply, BoardPosting, JobBoard
 from app.models.calendar import Meeting, MeetingSeries
+from app.models.contact import EmailDomain, EmailServiceKey, LinkedInContact
 from app.models.freelancing import (
     FreelanceJob,
     FreelanceJobAlert,
@@ -55,6 +56,8 @@ __all__ = [
     "BaseResume",
     "BoardPosting",
     "CandidateProfile",
+    "EmailDomain",
+    "EmailServiceKey",
     "FreelanceJob",
     "FreelanceJobAlert",
     "FreelanceJobMark",
@@ -71,6 +74,7 @@ __all__ = [
     "JobLink",
     "LLMCall",
     "LLMCredential",
+    "LinkedInContact",
     "Mailbox",
     "MaintainedJob",
     "Meeting",

@@ -18,7 +18,14 @@ import { useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { harvestPage, openPosting } from "@phoenix/upwork-page";
-import type { ReadMode, TabMessage, WatchMessage, WatchReply, WatchState } from "@/lib/upwork-watch";
+
+import type {
+  ReadMode,
+  TabMessage,
+  WatchMessage,
+  WatchReply,
+  WatchState,
+} from "@/lib/upwork-watch";
 
 import { Card, type View } from "./Card";
 import css from "./card.css?raw";
@@ -39,9 +46,11 @@ export default defineContentScript({
 
   async main(ctx) {
     let view: View | null = null;
+    // Times the portal opened this page to find its client: the card opens that row each time.
+    let asks = 0;
     const subscribers = new Set<() => void>();
     const show = (next: View | null) => {
-      view = next;
+      view = next?.kind === "watching" ? { ...next, ask: asks } : next;
       subscribers.forEach((notify) => notify());
     };
     const subscribe = (notify: () => void) => {
@@ -58,7 +67,11 @@ export default defineContentScript({
       try {
         return await chrome.runtime.sendMessage(message);
       } catch {
-        return { ok: false, signedOut: false, error: "PhoeniX was updated. Reload this page to keep watching." };
+        return {
+          ok: false,
+          signedOut: false,
+          error: "PhoeniX was updated. Reload this page to keep watching.",
+        };
       }
     }
 
@@ -67,7 +80,11 @@ export default defineContentScript({
         state = reply.state;
         show({ kind: "watching", state });
       } else {
-        show(state ? { kind: "watching", state, problem: reply.error } : { kind: "error", ...reply });
+        show(
+          state
+            ? { kind: "watching", state, problem: reply.error }
+            : { kind: "error", ...reply },
+        );
       }
       followSearch();
     }
@@ -75,12 +92,19 @@ export default defineContentScript({
     /** While a search on the posting runs (portfolio or client), a heartbeat every few seconds. */
     function followSearch() {
       clearTimeout(searchTimer);
-      const running = [state?.portfolio_search, state?.client_search].some((s) => s?.running);
+      const running = [state?.portfolio_search, state?.client_search].some(
+        (s) => s?.running,
+      );
       if (!running) return;
       searchTimer = ctx.setTimeout(async () => {
         const mine = key;
         if (!mine) return;
-        const reply = await send({ type: "watch:report", key: mine, url: location.href, read: "none" });
+        const reply = await send({
+          type: "watch:report",
+          key: mine,
+          url: location.href,
+          read: "none",
+        });
         if (key === mine) apply(reply);
       }, SEARCH_POLL_MS);
     }
@@ -88,7 +112,12 @@ export default defineContentScript({
     async function findPortfolio() {
       const mine = key;
       if (!mine || !state) return;
-      const reply = await send({ type: "watch:portfolio", key: mine, url: location.href, jobId: state.job_id });
+      const reply = await send({
+        type: "watch:portfolio",
+        key: mine,
+        url: location.href,
+        jobId: state.job_id,
+      });
       if (key === mine) apply(reply);
     }
 
@@ -96,14 +125,36 @@ export default defineContentScript({
       const mine = key;
       if (!mine || !state) return;
       const page = harvestPage(document, mine);
-      const reply = await send({ type: "watch:client", key: mine, url: location.href, jobId: state.job_id, page });
+      // Running from the click on, as the server will say once it has started.
+      show({
+        kind: "watching",
+        state: {
+          ...state,
+          client_search: {
+            started_at: new Date().toISOString(),
+            by: null,
+            running: true,
+            error: null,
+          },
+        },
+      });
+      const reply = await send({
+        type: "watch:client",
+        key: mine,
+        url: location.href,
+        jobId: state.job_id,
+        page,
+      });
       if (key === mine) apply(reply);
     }
 
     function plan(reply: WatchReply) {
       clearTimeout(timer);
       const [read, wait]: [ReadMode, number] = !state
-        ? ["page", !reply.ok && reply.signedOut ? SIGNED_OUT_RETRY_MS : RETRY_MS]
+        ? [
+            "page",
+            !reply.ok && reply.signedOut ? SIGNED_OUT_RETRY_MS : RETRY_MS,
+          ]
         : state.notify
           ? ["fresh", REFRESH_MS + Math.random() * REFRESH_JITTER_MS]
           : ["none", HEARTBEAT_MS];
@@ -114,17 +165,32 @@ export default defineContentScript({
       const mine = key;
       if (!mine) return;
       clearTimeout(timer);
-      if (read === "fresh" && state) show({ kind: "watching", state, refreshing: true });
-      const reply = await send({ type: "watch:report", key: mine, url: location.href, read });
+      if (read === "fresh" && state)
+        show({ kind: "watching", state, refreshing: true });
+      const reply = await send({
+        type: "watch:report",
+        key: mine,
+        url: location.href,
+        read,
+      });
       if (key !== mine) return; // the tab moved on while this was out
       apply(reply);
       plan(reply);
+      if (reply.ok && reply.find === "client") {
+        asks += 1;
+        void findClient();
+      }
     }
 
     async function setNotify(notify: boolean) {
       const mine = key;
       if (!mine || !state) return;
-      const reply = await send({ type: "watch:notify", key: mine, jobId: state.job_id, notify });
+      const reply = await send({
+        type: "watch:notify",
+        key: mine,
+        jobId: state.job_id,
+        notify,
+      });
       if (key !== mine) return;
       apply(reply);
       // Turned on: see the client now rather than in two minutes.

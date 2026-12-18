@@ -4,6 +4,7 @@ import { sendDue, test, type TestMailbox } from "./outreach";
 import { checkAll } from "./portal-bridge";
 import type { PortalRequest } from "./portal-protocol";
 import { readProfile } from "./upwork-profile";
+import { findClientOnOpen } from "./upwork-watch";
 
 const ANSWERS: Record<
   PortalRequest["type"],
@@ -11,6 +12,7 @@ const ANSWERS: Record<
 > = {
   "upwork:check": () => checkAll(),
   "upwork:profile": (request, beside) => readProfile(String(request.url ?? ""), beside),
+  "upwork:client": (request) => findClientOnOpen(String(request.url ?? "")),
   "outreach:hello": async () => ({ signedIn: Boolean((await getSettings()).token) }),
   "outreach:send": async () => {
     void sendDue();

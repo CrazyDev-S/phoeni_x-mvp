@@ -1,4 +1,13 @@
-import { Check, ChevronDown, ExternalLink, FolderSearch, Globe, LoaderCircle, RotateCw, Smartphone } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ExternalLink,
+  FolderSearch,
+  Globe,
+  LoaderCircle,
+  RotateCw,
+  Smartphone,
+} from "lucide-react";
 import { useState } from "react";
 
 import { usePicks, where, type PortfolioLink } from "@/lib/portfolio";
@@ -32,10 +41,15 @@ export function Portfolio({
   const links = portfolio?.links ?? [];
   const running = starting || Boolean(search?.running);
   const error = running ? null : search?.error;
-  const searcher = search?.running && search.by && !search.by.you ? search.by.name : null;
-  const isPicked = (link: PortfolioLink) => picked.some((p) => p.url === link.url);
+  const searcher =
+    search?.running && search.by && !search.by.you ? search.by.name : null;
+  const isPicked = (link: PortfolioLink) =>
+    picked.some((p) => p.url === link.url);
   // Kept in the list's order, so the draft cites them best first.
-  const toggle = (link: PortfolioLink) => setPicked(links.filter((l) => (l.url === link.url ? !isPicked(l) : isPicked(l))));
+  const toggle = (link: PortfolioLink) =>
+    setPicked(
+      links.filter((l) => (l.url === link.url ? !isPicked(l) : isPicked(l))),
+    );
 
   const find = async () => {
     onOpen(true);
@@ -59,11 +73,25 @@ export function Portfolio({
         aria-expanded={links.length ? open : undefined}
         disabled={!links.length && running}
         onClick={() => (links.length ? onOpen(!open) : void find())}
-        title={links.length ? (open ? "Hide the links" : "Show the links") : "Find live products like this job"}
+        title={
+          links.length
+            ? open
+              ? "Hide the links"
+              : "Show the links"
+            : "Find live products like this job"
+        }
       >
-        {running ? <LoaderCircle className="spin teal" /> : <FolderSearch className="teal" />}
+        {running ? (
+          <LoaderCircle className="spin teal" />
+        ) : (
+          <FolderSearch className="teal" />
+        )}
         <span className="row-title">
-          {running ? (searcher ? `${searcher} is searching` : "Searching the web") : "Related portfolio"}
+          {running
+            ? searcher
+              ? `${searcher} is searching`
+              : "Searching the web"
+            : "Related portfolio"}
         </span>
         <span className="row-meta">
           {running
@@ -75,11 +103,17 @@ export function Portfolio({
                 : "Find"}
         </span>
         {picked.length > 0 && (
-          <span key={picked.length} className="row-badge" title={`${picked.length} picked for your next draft`}>
+          <span
+            key={picked.length}
+            className="row-badge"
+            title={`${picked.length} picked for your next draft`}
+          >
             {picked.length}
           </span>
         )}
-        {links.length > 0 && <ChevronDown className="row-chev" data-open={open} />}
+        {links.length > 0 && (
+          <ChevronDown className="row-chev" data-open={open} />
+        )}
       </button>
 
       {error && <p className="row-error">{error}</p>}
@@ -93,7 +127,13 @@ export function Portfolio({
           )}
           <ol className="pf-list" data-stale={running}>
             {links.map((link, index) => (
-              <Item key={link.url} link={link} index={index} on={isPicked(link)} onToggle={() => toggle(link)} />
+              <Item
+                key={link.url}
+                link={link}
+                index={index}
+                on={isPicked(link)}
+                onToggle={() => toggle(link)}
+              />
             ))}
           </ol>
           <div className="fold-foot">
@@ -101,7 +141,11 @@ export function Portfolio({
               {picked.length ? (
                 <>
                   {picked.length} picked for your next draft ·{" "}
-                  <button type="button" className="link" onClick={() => setPicked([])}>
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() => setPicked([])}
+                  >
                     Clear
                   </button>
                 </>
@@ -109,7 +153,10 @@ export function Portfolio({
                 `Found by ${portfolio?.found_by?.you ? "you" : (portfolio?.found_by?.name ?? "a teammate")} ${ago(Date.parse(portfolio!.found_at), now)}`
               )}
             </span>
-            <CopyButton text={links.map((l) => l.url).join("\n")} label="Copy all links" />
+            <CopyButton
+              text={links.map((l) => l.url).join("\n")}
+              label="Copy all links"
+            />
             <button
               type="button"
               className="icon"
@@ -141,9 +188,18 @@ function Item({
   const place = where(link.url);
   const Icon = place.store ? Smartphone : Globe;
   return (
-    <li className="pf-item" data-on={on} style={{ animationDelay: `${index * 22}ms` }}>
+    <li
+      className="pf-item"
+      data-on={on}
+      style={{ animationDelay: `${index * 22}ms` }}
+    >
       <label className="pf-pick">
-        <input type="checkbox" checked={on} onChange={onToggle} aria-label={`Use ${link.name} in your draft`} />
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={onToggle}
+          aria-label={`Use ${link.name} in your draft`}
+        />
         <span className="pf-box" aria-hidden>
           <Check />
         </span>
@@ -157,7 +213,14 @@ function Item({
       </label>
       <span className="pf-acts">
         <CopyButton text={link.url} label={`Copy ${link.name}'s link`} />
-        <a className="icon" href={link.url} target="_blank" rel="noreferrer" aria-label={`Open ${link.name}`} title="Open">
+        <a
+          className="icon"
+          href={link.url}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Open ${link.name}`}
+          title="Open"
+        >
           <ExternalLink />
         </a>
       </span>

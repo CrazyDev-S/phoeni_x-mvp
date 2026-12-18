@@ -44,6 +44,7 @@ from app.schemas.freelancing import (
     Teammate,
 )
 from app.services.generation import LIVE, newest_for_job
+from app.shared.email_finder.chain import known_emails
 
 # --- registering what the extension saw -----------------------------------------------
 
@@ -378,6 +379,11 @@ async def web_finds(session: AsyncSession, user_id: uuid.UUID, row: FreelanceJob
             searches[kind] = search
 
     pieces, client = row.portfolio or None, row.client_identity or None
+    if client:
+        # The emails anyone has found for its people ride along, so the card shows them unasked.
+        contacts = client.get("contacts", [])
+        known = await known_emails(session, [url for contact in contacts if (url := client_finder.linkedin_of(contact))])
+        client = {**client, "contacts": [{**c, "emails": known.get(client_finder.linkedin_of(c) or "", [])} for c in contacts]}
 
     def finder(stored: dict | None) -> uuid.UUID | None:
         return uuid.UUID(stored["found_by_id"]) if stored and stored.get("found_by_id") else None

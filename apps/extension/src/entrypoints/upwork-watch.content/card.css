@@ -15,7 +15,14 @@
   right: 16px;
   bottom: 16px;
   z-index: 2147483646;
-  font: 500 13px/1.35 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font:
+    500 13px/1.35 Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
   color: var(--text);
   color-scheme: dark;
   -webkit-font-smoothing: antialiased;
@@ -36,7 +43,9 @@
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(12, 10, 9, 0.38), 0 2px 6px rgba(12, 10, 9, 0.24);
+  box-shadow:
+    0 12px 32px rgba(12, 10, 9, 0.38),
+    0 2px 6px rgba(12, 10, 9, 0.24);
   animation: rise 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
 }
 
@@ -48,17 +57,22 @@
   overscroll-behavior: contain;
   scrollbar-color: #44403c transparent;
   scrollbar-width: thin;
-  transition: width 280ms cubic-bezier(0.2, 0.9, 0.3, 1), border-color 400ms ease, box-shadow 400ms ease;
+  transition:
+    width 280ms cubic-bezier(0.2, 0.9, 0.3, 1),
+    border-color 400ms ease,
+    box-shadow 400ms ease;
 }
 
-/* The writer open: room for a letter to read like one. */
+/* The writer or the client open: room for a letter to read like one, and for contact chips side by side. */
 .card[data-wide="true"] {
   width: 328px;
 }
 
 .card[data-here="true"] {
   border-color: rgba(52, 209, 177, 0.45);
-  box-shadow: 0 0 0 4px var(--teal-soft), 0 12px 32px rgba(12, 10, 9, 0.38);
+  box-shadow:
+    0 0 0 4px var(--teal-soft),
+    0 12px 32px rgba(12, 10, 9, 0.38);
 }
 
 /* --- header ---------------------------------------------------------------- */
@@ -91,7 +105,9 @@
   border-radius: 6px;
   color: var(--muted);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
 }
 
 .icon:hover {
@@ -222,7 +238,9 @@
   background: var(--raise);
   font-size: 12px;
   cursor: pointer;
-  transition: background 120ms ease, transform 120ms ease;
+  transition:
+    background 120ms ease,
+    transform 120ms ease;
 }
 
 .row:hover {
@@ -387,7 +405,10 @@
   flex: none;
   border: 1.5px solid #57534e;
   border-radius: 4px;
-  transition: background 150ms ease, border-color 150ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .dock .pf-box svg {
@@ -397,7 +418,9 @@
   stroke-width: 3.5;
   opacity: 0;
   transform: scale(0.4);
-  transition: opacity 120ms ease, transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    opacity 120ms ease,
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .pf-pick:hover .pf-box {
@@ -508,7 +531,7 @@
   text-decoration: underline;
 }
 
-/* --- the client: who they are, their LinkedIn ------------------------------ */
+/* --- the client: who they are ---------------------------------------------- */
 
 .cl-head {
   display: flex;
@@ -573,59 +596,252 @@
   -webkit-line-clamp: 4;
 }
 
-.cl-link {
-  all: unset;
+/* --- every way to reach them: contacts, then channel chips ------------------- */
+
+/* A contact list is the thing being read: more of it before it scrolls. */
+.ct-list {
+  max-height: min(380px, 56vh);
+}
+
+.ct {
+  animation: slide-in 260ms ease both;
+}
+
+.ct + .ct {
+  border-top: 1px solid var(--line);
+}
+
+.ct-who {
   display: flex;
   flex: 1;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  cursor: pointer;
 }
 
-.cl-link:hover .pf-name {
-  color: #70b5f9;
-}
-
-.cl-link:focus-visible {
-  outline: 2px solid var(--teal);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-
-/* LinkedIn's own mark: solid for a person, outlined for a company page. */
-.cl-in {
+/* Initials for a person, a building for the company. */
+.ct-face {
   display: grid;
   place-items: center;
   width: 16px;
   height: 16px;
   flex: none;
-  border-radius: 3px;
-  background: #0a66c2;
+  border-radius: 50%;
+  background: var(--teal-soft);
+  color: var(--teal);
+  font:
+    800 7.5px/1 Inter,
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.ct-face[data-kind="company"] {
+  border-radius: 4px;
+  background: var(--raise);
+  color: var(--muted);
+}
+
+.dock .ct-face svg {
+  width: 10px;
+  height: 10px;
+}
+
+.ch-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 1px 6px 7px 32px;
+  list-style: none;
+}
+
+.ch {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raise);
+  transition:
+    background 140ms ease,
+    border-color 140ms ease;
+  animation: pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.ch:hover {
+  border-color: rgba(250, 250, 249, 0.18);
+  background: #312d2a;
+}
+
+/* Only the model wrote it: dashed, until someone checks it. */
+.ch[data-seen="false"] {
+  border-style: dashed;
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
+.ch[data-seen="false"] .ch-value {
+  color: var(--muted);
+}
+
+.ch[data-seen="false"] .ch-mark {
+  filter: saturate(0.45);
+}
+
+.ch-open {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding-left: 2px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.ch-open:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+  border-radius: 999px;
+}
+
+.ch-value {
+  max-width: 116px;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ch .icon {
+  width: 18px;
+  height: 18px;
+  margin: 0 1px 0 0;
+  border-radius: 50%;
+  opacity: 0.5;
+}
+
+.ch:hover .icon,
+.ch .icon:focus-visible,
+.ch .icon[data-done="true"] {
+  opacity: 1;
+}
+
+.dock .ch .icon svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* A brand's mark: its own colour, its letter or the closest icon. */
+.ch-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: #57534e;
   color: #fff;
-  font: 800 10px/1 Inter, ui-sans-serif, system-ui, sans-serif;
+  font:
+    800 9.5px/1 Inter,
+    ui-sans-serif,
+    system-ui,
+    sans-serif;
   letter-spacing: -0.03em;
-  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    margin 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.cl-in[data-kind="company"] {
-  border: 1.5px solid #0a66c2;
-  background: transparent;
-  color: #70b5f9;
+.dock .ch-mark svg {
+  width: 9px;
+  height: 9px;
+  stroke-width: 2.6;
 }
 
-.cl-link:hover .cl-in {
-  transform: scale(1.12) rotate(-4deg);
+.ch-open:hover .ch-mark {
+  transform: scale(1.15) rotate(-8deg);
 }
 
-.cl-unsure {
-  color: #fbbf24;
+.ch-mark[data-type="linkedin"] {
+  background: #0a66c2;
+}
+.ch-mark[data-type="email"] {
+  background: #0d9488;
+}
+.ch-mark[data-type="whatsapp"] {
+  background: #25d366;
+}
+.ch-mark[data-type="telegram"] {
+  background: #229ed9;
+}
+.ch-mark[data-type="phone"] {
+  background: #ea580c;
+}
+.ch-mark[data-type="discord"] {
+  background: #5865f2;
+}
+.ch-mark[data-type="booking"] {
+  background: #9333ea;
+}
+.ch-mark[data-type="x"] {
+  background: #0c0a09;
+  box-shadow: inset 0 0 0 1px #57534e;
+}
+.ch-mark[data-type="instagram"] {
+  background: linear-gradient(45deg, #f09433, #dc2743 50%, #bc1888);
+}
+.ch-mark[data-type="facebook"] {
+  background: #1877f2;
+  font-family: Georgia, serif;
+  font-size: 11px;
+}
+.ch-mark[data-type="github"] {
+  background: #24292f;
+  box-shadow: inset 0 0 0 1px #57534e;
+}
+.ch-mark[data-type="youtube"] {
+  background: #ff0033;
+}
+.ch-mark[data-type="tiktok"] {
+  background: #0c0a09;
+  box-shadow: inset 0 0 0 1px #25f4ee;
+}
+.ch-mark[data-type="skype"] {
+  background: #00aff0;
 }
 
-.cl-unsure::before {
-  content: "·";
-  margin-right: 4px;
-  color: var(--subtle);
+/* The collapsed row: the marks huddle, and spread out under the pointer. */
+.ch-marks {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ch-marks .ch-mark {
+  width: 14px;
+  height: 14px;
+  margin-left: -4px;
+  box-shadow: 0 0 0 1.5px var(--bg);
+  font-size: 8px;
+}
+
+.ch-marks .ch-mark:first-child {
+  margin-left: 0;
+}
+
+.dock .ch-marks .ch-mark svg {
+  width: 8px;
+  height: 8px;
+}
+
+.row:hover .ch-marks .ch-mark:not(:first-child) {
+  margin-left: 1px;
+}
+
+.ch-count {
+  margin-left: 5px;
 }
 
 .cl-none {
@@ -633,6 +849,91 @@
   padding: 8px;
   color: var(--muted);
   font-size: 11px;
+}
+
+/* The email finder, under a person's row: the button, then what it found. */
+.tool .cl-mail {
+  color: var(--teal);
+}
+
+.cl-mail:not(:disabled):hover svg {
+  animation: pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.cl-emails {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 4px;
+  padding: 0 4px 0 32px;
+  list-style: none;
+}
+
+.cl-emails li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  animation: slide-in 260ms ease both;
+}
+
+.cl-addr {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  font:
+    500 11.5px/1.3 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-kind {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--teal-soft);
+  color: var(--teal);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  animation: pop 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.cl-kind[data-status="likely"] {
+  background: rgba(251, 191, 36, 0.13);
+  color: #fbbf24;
+}
+
+.cl-addr:hover {
+  color: var(--teal);
+}
+
+.cl-src {
+  flex: none;
+  color: var(--subtle);
+  font-size: 10px;
+}
+
+.cl-note {
+  margin: 0 0 4px;
+  padding: 0 8px 0 32px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.cl-note[data-problem="true"] {
+  color: #fbbf24;
+}
+
+.cl-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .cl-clues {
@@ -744,7 +1045,12 @@
 .wr-skel {
   height: 72px;
   border-radius: 8px;
-  background: linear-gradient(90deg, var(--raise) 25%, #33302d 50%, var(--raise) 75%);
+  background: linear-gradient(
+    90deg,
+    var(--raise) 25%,
+    #33302d 50%,
+    var(--raise) 75%
+  );
   background-size: 200% 100%;
   animation: shimmer 1.2s linear infinite;
 }
@@ -770,7 +1076,9 @@
 
 /* A new version landed: the letter glows for a moment. */
 .wr-out[data-arrived="true"] .piece[data-lead="true"] {
-  box-shadow: inset 0 0 0 1.5px rgba(52, 209, 177, 0.6), 0 0 18px var(--teal-soft);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(52, 209, 177, 0.6),
+    0 0 18px var(--teal-soft);
 }
 
 .piece-head {
@@ -895,7 +1203,9 @@
   font-weight: 400;
   line-height: 1.45;
   resize: vertical;
-  transition: border-color 120ms ease, box-shadow 160ms ease;
+  transition:
+    border-color 120ms ease,
+    box-shadow 160ms ease;
 }
 
 .wr textarea::placeholder {
@@ -951,7 +1261,10 @@
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 120ms ease, transform 120ms ease, box-shadow 160ms ease;
+  transition:
+    background 120ms ease,
+    transform 120ms ease,
+    box-shadow 160ms ease;
 }
 
 .go:hover:not(:disabled) {
@@ -1006,7 +1319,12 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.35),
+    transparent
+  );
   animation: sweep 1.3s ease-in-out infinite;
 }
 
@@ -1127,7 +1445,10 @@
   font-size: 12.5px;
   font-weight: 700;
   text-decoration: none;
-  transition: background 120ms ease, transform 120ms ease, box-shadow 160ms ease;
+  transition:
+    background 120ms ease,
+    transform 120ms ease,
+    box-shadow 160ms ease;
 }
 
 .apply:hover {

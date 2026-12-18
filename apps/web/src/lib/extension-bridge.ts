@@ -138,6 +138,14 @@ export function readUpworkProfile(url: string): Promise<Asked<ProfileRead>> {
   return ask<ProfileRead>("upwork:profile", { url }, PROFILE_MS);
 }
 
+/**
+ * Tell the extension that the posting at `url`, just opened in this browser,
+ * should find its client: its card does once it has read the page.
+ */
+export function askToFindClient(url: string): Promise<Asked<{ ok: true }>> {
+  return ask<{ ok: true }>("upwork:client", { url }, 5_000);
+}
+
 export type ExtensionState = "absent" | "signed-out" | "ready";
 
 /** Whether the PhoeniX extension runs in this browser and can send Outreach's emails. */
