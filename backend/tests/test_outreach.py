@@ -7,9 +7,8 @@ import io
 import pytest
 from openpyxl import Workbook
 
-from app.models.enums import OutreachStatus
-from app.models.outreach import Mailbox, OutreachContact
-from app.remote.outreach import loop, sheet
+from app.models.outreach import OutreachContact
+from app.remote.outreach import sheet
 from app.remote.outreach.prepare import company_key
 
 
@@ -67,16 +66,3 @@ def test_company_key_follows_domain_then_site_then_name():
     assert company_key(OutreachContact(domain="", website="https://www.acme.com", company_name="")) == "acme.com"
     assert company_key(OutreachContact(domain="", website="", company_name=" Acme  Inc ")) == "name:acme inc"
     assert company_key(OutreachContact(domain="", website="", company_name="")) == ""
-
-
-def test_a_mailbox_that_cannot_send_holds_its_email_and_never_burns_it():
-    mailbox = Mailbox(email="me@example.com", problem="")
-    contact = OutreachContact(status=OutreachStatus.SENDING, send_attempts=1)
-    loop.delivered(contact, mailbox, "mailbox", "Sign in to Gmail as me@example.com in this browser.")
-    assert contact.status is OutreachStatus.QUEUED and contact.send_attempts == 0
-    assert mailbox.problem.startswith("Sign in to Gmail")
-
-    contact.status, contact.send_attempts = OutreachStatus.SENDING, 1
-    loop.delivered(contact, mailbox, "sent", "")
-    assert contact.status is OutreachStatus.SENT and contact.sent_from == "me@example.com"
-    assert mailbox.problem == ""

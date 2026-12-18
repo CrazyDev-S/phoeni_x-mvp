@@ -264,6 +264,14 @@ UPGRADES = (
     "ALTER TABLE apply_jobs ADD COLUMN IF NOT EXISTS pending_code text",
     # 2026-12: a posting keeps who its client is, as the last lookup found them.
     "ALTER TABLE freelance_jobs ADD COLUMN IF NOT EXISTS client_identity jsonb",
+    # 2026-12: sending moved from Outreach to Email's one outbox (outbox_emails, from the
+    # models): a contact keeps only its preparing state.
+    "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS send_after",
+    "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS send_attempts",
+    "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS sending_at",
+    "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS sent_at",
+    "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS sent_from",
+    "ALTER TABLE outreach_contacts DROP COLUMN IF EXISTS message_id",
 )
 
 

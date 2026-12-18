@@ -12,12 +12,14 @@ import {
   Trash2,
   Undo2,
 } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { ErrorAlert } from "@/components/error-alert";
 import { Panel } from "@/components/panel";
-import { useExtension } from "@/components/remote/outreach/use-extension";
+import { TabNote } from "@/components/shared/email/mailboxes";
+import { useMailState } from "@/components/shared/email/use-mail-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -28,9 +30,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import type { Mailbox } from "@/lib/mail";
 import {
   type ListDetail,
-  type Mailbox,
   OUTREACH_KEY,
   type Overview,
   listKey,
@@ -43,12 +45,10 @@ export function ListBar({
   list,
   overview,
   onDeleted,
-  onConnect,
 }: {
   list: ListDetail;
   overview: Overview;
   onDeleted: () => void;
-  onConnect: () => void;
 }) {
   const client = useQueryClient();
   const [angle, setAngle] = useState(list.angle);
@@ -100,9 +100,11 @@ export function ListBar({
           </SelectContent>
         </Select>
         {overview.mailboxes.length === 0 ? (
-          <Button variant="outline" onClick={onConnect}>
-            <MailPlus />
-            Add a mailbox
+          <Button asChild variant="outline">
+            <Link href="/remote/email?tab=mailboxes">
+              <MailPlus />
+              Add a mailbox
+            </Link>
           </Button>
         ) : (
           <Select
@@ -225,7 +227,7 @@ export function ListBar({
   );
 }
 
-/** Why the outbox isn't moving, when it isn't: a held mailbox, or no extension to send it. */
+/** Why the outbox isn't moving, when it isn't: a held mailbox, no extension, or no webmail tab to send in. */
 function OutboxNote({
   mailbox,
   retrying,
@@ -235,7 +237,7 @@ function OutboxNote({
   retrying: boolean;
   onRetry: () => void;
 }) {
-  const extension = useExtension();
+  const state = useMailState();
   if (mailbox?.problem) {
     return (
       <span className="text-warning flex min-w-0 items-center gap-1.5 text-xs">
@@ -255,11 +257,15 @@ function OutboxNote({
       </span>
     );
   }
-  if (!extension || extension === "ready") return null;
+  if (!state) return null;
+  if (state.extension === "ready")
+    return mailbox ? (
+      <TabNote mailbox={mailbox} tabs={state.tabs} className="text-xs" />
+    ) : null;
   return (
     <span className="text-warning flex items-center gap-1.5 text-xs">
       <Puzzle className="size-3.5 shrink-0" />
-      {extension === "absent"
+      {state.extension === "absent"
         ? "Waiting for the PhoeniX extension in your browser"
         : "Sign in to the PhoeniX extension to send"}
     </span>

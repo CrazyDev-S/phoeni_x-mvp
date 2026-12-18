@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Copy, ExternalLink, Eye, RotateCcw, Save, Send, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, Eye, Mail, RotateCcw, Save, Send, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -260,6 +260,21 @@ function ProposalEditor({ id }: { id: string }) {
               {save.isPending ? <Spinner /> : <Save />}
               Save
             </Button>
+            {email && (
+              <Button
+                variant="outline"
+                disabled={save.isPending || !letter.trim()}
+                title="Pick the client's addresses and send it from your own mailbox"
+                onClick={async () => {
+                  // Saved first: Email sends this posting's newest email as it is stored.
+                  await save.mutateAsync();
+                  router.push(`/freelancing/email?job=${data.job_id}`);
+                }}
+              >
+                <Mail />
+                Send to client
+              </Button>
+            )}
             <Button variant="brand" onClick={() => submit.mutate()} disabled={submit.isPending || !letter.trim()}>
               {submit.isPending ? <Spinner /> : <Send />}
               {email ? "Mark sent" : "Mark submitted"}

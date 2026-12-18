@@ -17,8 +17,8 @@
  * its port keeps the worker awake for the one call that runs long. Reading a profile for the portal
  * (`lib/upwork-profile`) opens one tab and reads a few pages, well inside it.
  * The desktop app's line (`lib/desktop-link`) is one idle local socket.
- * Outreach (`lib/outreach`) sends one email at a time from the person's webmail
- * tab; the page pings the worker while it works, which keeps it awake.
+ * Email (`lib/mail`) sends one email at a time in the person's own webmail tab;
+ * the page waits through the worker (`mail:sleep`), which keeps it awake.
  */
 import { API_BASE_KEY, NEXT_CALL_KEY, TOKEN_KEY, UPWORK_CONTENT_SCRIPT } from "@/lib/constants";
 import { installApiRelay } from "@/lib/api-relay";
@@ -26,12 +26,12 @@ import { installDesktopLink } from "@/lib/desktop-link";
 import { handleCapture, type CaptureMessage } from "@/lib/upwork-capture";
 import { installPortalBridge } from "@/lib/portal-bridge";
 import { installWatch } from "@/lib/upwork-watch";
-import { installOutreach } from "@/lib/outreach";
+import { installMail } from "@/lib/mail";
 
 export default defineBackground(() => {
   const ALARM = "next-call";
   installWatch();
-  installOutreach();
+  installMail();
   installApiRelay();
   installPortalBridge();
   installDesktopLink();

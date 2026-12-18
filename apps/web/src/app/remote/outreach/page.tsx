@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { CircleAlert, Mail, MailPlus, Upload } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
@@ -12,7 +13,6 @@ import { Panel } from "@/components/panel";
 import { ContactList } from "@/components/remote/outreach/contact-list";
 import { ContactStage } from "@/components/remote/outreach/contact-stage";
 import { ListBar } from "@/components/remote/outreach/list-bar";
-import { MailboxDialog } from "@/components/remote/outreach/mailbox-dialog";
 import { UploadDialog } from "@/components/remote/outreach/upload-dialog";
 import { Button } from "@/components/ui/button";
 import { Chip, ChipCount } from "@/components/ui/chip";
@@ -31,6 +31,9 @@ import {
   listKey,
   outreach,
 } from "@/lib/outreach";
+
+// Mailboxes are Email's: every feature sends from the same ones.
+const MAILBOXES = "/remote/email?tab=mailboxes";
 
 const FILTERS: {
   id: string;
@@ -60,7 +63,6 @@ function Outreach() {
   const params = useSearchParams();
   const [filter, setFilter] = useState("all");
   const [uploading, setUploading] = useState(false);
-  const [mailboxesOpen, setMailboxesOpen] = useState(false);
 
   const { data: overview, error } = useQuery({
     queryKey: OUTREACH_KEY,
@@ -135,9 +137,11 @@ function Outreach() {
                 </SelectContent>
               </Select>
             )}
-            <Button variant="outline" onClick={() => setMailboxesOpen(true)}>
-              {broken ? <CircleAlert className="text-warning" /> : <Mail />}
-              Mailboxes
+            <Button asChild variant="outline">
+              <Link href={MAILBOXES}>
+                {broken ? <CircleAlert className="text-warning" /> : <Mail />}
+                Mailboxes
+              </Link>
             </Button>
             <Button
               variant={overview.lists.length ? "outline" : "brand"}
@@ -158,13 +162,11 @@ function Outreach() {
             action={
               <div className="flex gap-2">
                 {overview.mailboxes.length === 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setMailboxesOpen(true)}
-                  >
-                    <MailPlus />
-                    Add a mailbox
+                  <Button asChild size="sm" variant="outline">
+                    <Link href={MAILBOXES}>
+                      <MailPlus />
+                      Add a mailbox
+                    </Link>
                   </Button>
                 )}
                 <Button
@@ -188,7 +190,6 @@ function Outreach() {
             list={list}
             overview={overview}
             onDeleted={() => router.replace(pathname)}
-            onConnect={() => setMailboxesOpen(true)}
           />
           <div className="grid items-start gap-3 lg:grid-cols-[22rem_minmax(0,1fr)]">
             <Panel className="max-h-[calc(100svh-10.5rem)] overflow-y-auto">
@@ -248,11 +249,6 @@ function Outreach() {
           setFilter("all");
           go({ list: id, contact: null });
         }}
-      />
-      <MailboxDialog
-        mailboxes={overview.mailboxes}
-        open={mailboxesOpen}
-        onOpenChange={setMailboxesOpen}
       />
     </div>
   );

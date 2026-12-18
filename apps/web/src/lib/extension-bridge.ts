@@ -148,16 +148,25 @@ export function askToFindClient(url: string): Promise<Asked<{ ok: true }>> {
 
 export type ExtensionState = "absent" | "signed-out" | "ready";
 
-/** Whether the PhoeniX extension runs in this browser and can send Outreach's emails. */
-export async function extensionState(): Promise<ExtensionState> {
-  const outcome = await ask<{ signedIn: boolean }>("outreach:hello", {}, 5_000);
-  if (outcome.kind !== "done") return "absent";
-  return outcome.result.signedIn ? "ready" : "signed-out";
+/** A webmail tab open in this browser; Gmail's says which account it is signed in to. */
+export interface MailTab {
+  provider: string;
+  email: string | null;
+}
+
+/** Whether the PhoeniX extension runs in this browser, and the webmail tabs it can send emails in. */
+export async function mailState(): Promise<{ extension: ExtensionState; tabs: MailTab[] }> {
+  const outcome = await ask<{ signedIn: boolean; tabs?: MailTab[] }>("mail:hello", {}, 5_000);
+  if (outcome.kind !== "done") return { extension: "absent", tabs: [] };
+  return {
+    extension: outcome.result.signedIn ? "ready" : "signed-out",
+    tabs: outcome.result.tabs ?? [],
+  };
 }
 
 /** Wake the extension to send the outbox now. Without one, the outbox waits for it. */
 export async function sendOutboxNow(): Promise<void> {
-  await ask("outreach:send", {}, 5_000);
+  await ask("mail:send", {}, 5_000);
 }
 
 export interface MailboxTest {
@@ -165,11 +174,11 @@ export interface MailboxTest {
   problem: string;
 }
 
-/** Have the extension send a mailbox a test email from its webmail in this browser. */
+/** Have the extension send a mailbox a test email in its webmail tab in this browser. */
 export function testMailbox(mailbox: {
   id: string;
   provider: string;
   email: string;
 }): Promise<Asked<MailboxTest>> {
-  return ask<MailboxTest>("outreach:test", { mailbox }, TEST_MS);
+  return ask<MailboxTest>("mail:test", { mailbox }, TEST_MS);
 }

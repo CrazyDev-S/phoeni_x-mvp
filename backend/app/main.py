@@ -18,6 +18,7 @@ from app.db.session import engine
 from app.remote.autoapply.boards import run_boards
 from app.remote.autoapply.runner import run_auto_apply
 from app.remote.outreach.loop import run_outreach
+from app.shared.mail.outbox import run_outbox
 from app.worker.runner import run_workers
 
 settings = get_settings()
@@ -46,8 +47,10 @@ async def lifespan(app: FastAPI):
     # Always in this process: the portal watches its browser over a WebSocket.
     tasks.append(asyncio.create_task(run_auto_apply(stop)))
     tasks.append(asyncio.create_task(run_boards(stop)))
-    # Outreach lists prepared a few contacts at a time, and the outbox sent.
+    # Outreach lists prepared a few contacts at a time.
     tasks.append(asyncio.create_task(run_outreach(stop)))
+    # Emails the extension took and never reported on, given up after 5 minutes.
+    tasks.append(asyncio.create_task(run_outbox(stop)))
     try:
         yield
     finally:

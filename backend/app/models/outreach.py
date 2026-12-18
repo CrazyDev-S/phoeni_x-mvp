@@ -1,4 +1,7 @@
-"""Outreach: the user's own mailboxes, the email lists they upload, and the companies behind them."""
+"""Outreach: the email lists the user uploads, and the companies behind them.
+
+The mailboxes they send from and the outbox are Email's (``models.mail``).
+"""
 
 from __future__ import annotations
 
@@ -7,12 +10,10 @@ from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
-    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
     Integer,
-    SmallInteger,
     Text,
     UniqueConstraint,
 )
@@ -30,32 +31,6 @@ def _owner() -> Mapped[uuid.UUID]:
     return mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-
-
-class Mailbox(PrimaryKey, Timestamps, Base):
-    """A mailbox the user sends from: their own webmail, which the PhoeniX extension uses
-    in their browser (``extension/src/lib/outreach``). The server never signs in to it
-    and holds no password; it keeps the pace and hands the extension one email at a time.
-    """
-
-    __tablename__ = "mailboxes"
-    __table_args__ = (
-        UniqueConstraint("user_id", "email"),
-        CheckConstraint("provider IN ('gmail', 'outlook', 'office')", name="provider"),
-    )
-
-    user_id: Mapped[uuid.UUID] = _owner()
-    # gmail: Gmail or Google Workspace; outlook: Outlook.com and Hotmail; office: Outlook
-    # for work or school (Microsoft 365). Each has its own compose page.
-    provider: Mapped[str] = mapped_column(Text, nullable=False)
-    email: Mapped[str] = mapped_column(CITEXT, nullable=False)
-    # Most messages in any 24 hours: providers cap a mailbox, and a burst reads as spam.
-    daily_limit: Mapped[int] = mapped_column(Integer, nullable=False, server_default="40")
-    # When the extension last sent from it.
-    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Why the extension could not send from it (signed out, the page changed). Its queue waits while set.
-    problem: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class OutreachList(PrimaryKey, Timestamps, Base):
@@ -133,18 +108,10 @@ class OutreachContact(PrimaryKey, Timestamps, Base):
         PGUUID(as_uuid=True), ForeignKey("generations.id", ondelete="SET NULL")
     )
 
+    # Its preparing state. Once the email is in the outbox, the outbox email's status is what shows.
     status: Mapped[OutreachStatus] = mapped_column(
         OUTREACH_STATUS_ENUM, nullable=False, server_default=OutreachStatus.NEW.value
     )
     problem: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     subject: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     body: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-
-    send_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    send_attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, server_default="0")
-    # Set before the message is handed to the server: a run cut off after it is never resent.
-    sending_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # The address it went from, kept as text so removing a mailbox keeps the record.
-    sent_from: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
-    message_id: Mapped[str] = mapped_column(Text, nullable=False, server_default="")

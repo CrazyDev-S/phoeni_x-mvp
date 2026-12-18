@@ -5,6 +5,7 @@ import {
   FileText,
   KanbanSquare,
   LayoutDashboard,
+  Mail,
   MessageSquareText,
   Rocket,
   Search,
@@ -53,9 +54,10 @@ const WORKSPACE: Record<PortalId, NavItem[]> = {
   ],
 };
 
-/** The same three tools in both portals, each scoped to the one it is opened from. */
+/** The same tools in both portals; Calendar, Maintenance and Interview are scoped to the one they're opened from. */
 function tools(portal: PortalId): NavItem[] {
   return [
+    { href: portalPath(portal, "email"), label: "Email", Icon: Mail },
     { href: portalPath(portal, "calendar"), label: "Calendar", Icon: CalendarDays },
     { href: portalPath(portal, "maintenance"), label: "Job Maintenance", railLabel: "Maintenance", Icon: Wrench },
     {

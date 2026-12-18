@@ -210,7 +210,12 @@ class ApplyStatus(StrEnum):
 
 
 class OutreachStatus(StrEnum):
-    """Where one address on an uploaded email list stands."""
+    """Where one address on an uploaded email list stands.
+
+    A contact stores only its preparing states (new, preparing, ready, failed,
+    skipped). Once its email is in the outbox, the outbox email's own status
+    (queued, sending, sent, failed) is what it shows: see ``OutboxStatus``.
+    """
 
     NEW = "new"
     PREPARING = "preparing"
@@ -221,3 +226,13 @@ class OutreachStatus(StrEnum):
     SENDING = "sending"
     SENT = "sent"
     SKIPPED = "skipped"
+
+
+class OutboxStatus(StrEnum):
+    """Where one email in the outbox stands (``shared.mail``)."""
+
+    QUEUED = "queued"
+    # Handed to the extension, committed first so it can never go twice.
+    SENDING = "sending"
+    SENT = "sent"
+    FAILED = "failed"

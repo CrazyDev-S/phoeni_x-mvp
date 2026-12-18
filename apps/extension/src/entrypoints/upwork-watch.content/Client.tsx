@@ -1,5 +1,13 @@
-import { ChevronDown, LoaderCircle, RotateCw, UserSearch } from "lucide-react";
-import { useState } from "react";
+import {
+  ChevronDown,
+  LoaderCircle,
+  Mail,
+  RotateCw,
+  UserSearch,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+
+import { getSettings } from "@/lib/api";
 
 import type { WatchState } from "@/lib/upwork-watch";
 
@@ -42,6 +50,13 @@ export function Client({
     search?.running && search.by && !search.by.you ? search.by.name : null;
   const contacts = found?.contacts ?? [];
   const ways = channelCount(contacts);
+  // Email in the portal: pick a found address or type one, sent from the user's own webmail tab.
+  const [portalUrl, setPortalUrl] = useState("");
+  useEffect(
+    () => void getSettings().then((s) => setPortalUrl(s.portalUrl)),
+    [],
+  );
+
   const find = async () => {
     onOpen(true);
     setStarting(true);
@@ -160,6 +175,18 @@ export function Client({
                 text={contacts.map(contactText).join("\n\n")}
                 label="Copy every way to reach them"
               />
+            )}
+            {portalUrl && (
+              <a
+                className="icon"
+                href={`${portalUrl}/freelancing/email?job=${state.job_id}`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label="Email them"
+                title="Email them: pick or type the address, and it goes from your own Gmail or Outlook tab"
+              >
+                <Mail />
+              </a>
             )}
             <button
               type="button"

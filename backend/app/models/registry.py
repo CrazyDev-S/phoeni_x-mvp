@@ -33,7 +33,8 @@ from app.models.freelancing import (
 from app.models.generation import Generation, GenerationEvent, LLMCall
 from app.models.job_link import JobLink
 from app.models.maintenance import MaintainedJob
-from app.models.outreach import Mailbox, OutreachCompany, OutreachContact, OutreachList
+from app.models.mail import Mailbox, OutboxEmail
+from app.models.outreach import OutreachCompany, OutreachContact, OutreachList
 from app.models.profile import (
     ApplicationFormAnswer,
     AutofillProfile,
@@ -76,6 +77,7 @@ __all__ = [
     "LLMCredential",
     "LinkedInContact",
     "Mailbox",
+    "OutboxEmail",
     "MaintainedJob",
     "Meeting",
     "MeetingSeries",

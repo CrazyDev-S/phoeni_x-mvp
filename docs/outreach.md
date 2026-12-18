@@ -5,17 +5,14 @@ list, and each address gets its company researched, the user's resume fitted
 to that company, and an email written for them to read, edit and send from
 their own mailbox.
 
-1. **Mailboxes**: the user's own webmail, Gmail (or Google Workspace),
-   Outlook.com, or Outlook for work or school. The server never connects to
-   it and holds no password: the PhoeniX extension sends from it in the
-   user's browser, where they are already signed in. A mailbox is only which
-   webmail, which address, and how many emails a day.
+1. **Mailboxes** are Email's (`docs/email.md`): the user's own webmail, which
+   the PhoeniX extension sends from in the user's own tab. A list picks one.
 2. **The list** (`sheet.py`): `.xlsx` or `.csv`, any layout. Addresses are found
    in every cell, several to a cell. A header row, when there is one, names the
    other columns (name, company, website, title) by their words. Duplicates and
    invalid addresses are dropped, 1,000 at most. Gmail-style domains say nothing
    about the employer; `info@`/`careers@` are shared inboxes, greeted as the team.
-   An address already emailed from an earlier list starts skipped.
+   An address already emailed, from an earlier list or an Upwork posting, starts skipped.
 3. **Website** (`site.py`): the sheet's column, else the address's domain, opened
    and read as a head start. A personal address with no company or website
    fails at once, saying what to add.
@@ -34,10 +31,11 @@ their own mailbox.
    their matching skills and similar work at earlier employers; availability
    for a call even with no opening. It runs on the heavy model. The sign-off
    comes from the resume header.
-7. **Send**: into the outbox, then one email per mailbox every 45 seconds,
-   within its 24-hour limit, with the fitted resume attached as a PDF in the
-   portal's chosen look. The server keeps the pace (`loop.claim`); the
-   extension does the sending (below).
+7. **Send**: into Email's one outbox (`docs/email.md`), then one email per
+   mailbox every 45 seconds, within its 24-hour limit, with the fitted resume
+   attached as a PDF in the portal's chosen look. Once a contact's email is in
+   the outbox, its outbox status (queued, sending, sent, failed) is the
+   contact's. Hold takes it out; editing the email while it waits edits what goes.
 
 Measured on a real company: about 35 seconds and $0.06 a contact, research
 included. Full tailoring (`TAILOR_JOB`) averages 7 to 9 minutes and $0.46 to
@@ -58,40 +56,16 @@ click away on the resume.
 - The loop settles contacts whose run failed or was stopped, so the worker step
   needs no failure handling of its own.
 
-## How the extension sends
+## How it is sent
 
-- `POST /outreach/outbox/next` hands the extension the next due email, already
-  marked `sending`. The extension (`extension/src/lib/outreach.ts`) fetches its
-  PDF (`GET /contacts/{id}/attachment`), opens the provider's own compose link
-  with the recipient and subject in one pinned background tab, and
-  `lib/webmail.ts` types the body above any signature, attaches the file
-  (the page's file box, else dropped on the email) and presses Send (the Send
-  button, else Ctrl+Enter). It reports `sent`, `mailbox`, `temporary` or
-  `failed` to `POST /contacts/{id}/delivery`.
-- It wakes on a 5-minute alarm, at the moment the server says the next email
-  is due, and when the portal's Send asks it to through the portal bridge
-  (`outreach:send`). The portal also asks it `outreach:hello` to show whether
-  it is there, and `outreach:test` sends a mailbox a test email with a file.
-- Gmail's link carries `authuser`, so it sends from the right account or
-  lands on Google's sign-in. Outlook sends from whichever account is signed
-  in there.
-- Every step checks what it did and says which one failed. Anything not about
-  the recipient (signed out, the page changed) holds the mailbox and puts the
-  email back in the queue; Send again, or a passing Test, lifts the hold.
-- The tab closes once the outbox is empty, 12 seconds after the last send, so
-  a provider's "undo send" in the page has gone through.
+Email sends it (`docs/email.md`): the extension writes and sends each email in
+the user's own Gmail or Outlook tab, never a new one, and attaches the fitted
+resume from `/api/v1/shared/email/outbox/{id}/attachment`.
 
 ## What it will not do
 
-- **Send twice.** An email is marked `sending` and committed before the
-  extension gets it. One the browser never reports on fails after 5 minutes
-  with "check your Sent folder" and is never resent by itself; a late "sent"
-  report still counts.
-- **Keep sending through a mailbox that can't.** The mailbox is held with its
-  problem shown, and its queue waits until the user fixes it. A resume that
-  didn't download is retried in 10 minutes, three times at most.
+- **Send twice, or through a mailbox that can't**: see Email (`docs/email.md`).
 - **Invent.** The email draws only on the research and the resume: no referral,
   mutual contact or past conversation, and no skill the resume lacks.
 - **Connect to a mailbox from the server**, or use a provider API. The
-  webmail's own page sends, as the person would. Nothing sends while the
-  browser with the extension is closed: the outbox waits for it.
+  webmail's own page sends, as the person would.

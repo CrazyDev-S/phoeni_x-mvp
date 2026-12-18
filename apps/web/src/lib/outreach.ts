@@ -1,5 +1,6 @@
 import { request } from "@/lib/api";
 import { sendOutboxNow } from "@/lib/extension-bridge";
+import type { Mailbox } from "@/lib/mail";
 import { styleFields } from "@/lib/resume-style";
 
 export type ContactStatus =
@@ -11,18 +12,6 @@ export type ContactStatus =
   | "sending"
   | "sent"
   | "skipped";
-export type Provider = "gmail" | "outlook" | "office";
-
-/** The user's own webmail, which the PhoeniX extension sends from in this browser. */
-export interface Mailbox {
-  id: string;
-  provider: Provider;
-  email: string;
-  daily_limit: number;
-  verified_at: string | null;
-  problem: string;
-  sent_today: number;
-}
 
 export interface OutreachList {
   id: string;
@@ -104,12 +93,6 @@ export interface Found {
   already_emailed: number;
 }
 
-export interface MailboxForm {
-  provider: Provider;
-  email: string;
-  daily_limit: number;
-}
-
 export const OUTREACH_KEY = ["outreach"];
 export const listKey = (id: string) => ["outreach", "list", id];
 export const contactKey = (id: string) => ["outreach", "contact", id];
@@ -178,10 +161,6 @@ export const outreach = {
   redo: (id: string, research = false) =>
     call<Contact>(`/contacts/${id}/redo`, "POST", { research }),
 
-  addMailbox: (body: MailboxForm) => call<Mailbox>("/mailboxes", "POST", body),
-  changeMailbox: (id: string, dailyLimit: number) =>
-    call<Mailbox>(`/mailboxes/${id}`, "PATCH", { daily_limit: dailyLimit }),
-  removeMailbox: (id: string) => call<void>(`/mailboxes/${id}`, "DELETE"),
 };
 
 /** Still moving: worth polling. */
@@ -204,27 +183,4 @@ export function phaseLabel(phase: string | null): string {
       draft: "Writing the email",
     }[phase ?? "queued"] ?? "Preparing"
   );
-}
-
-/** The webmail the extension can send from; the address picks one as it is typed. */
-export const WEBMAIL: { id: Provider; label: string; domains: string[] }[] = [
-  {
-    id: "gmail",
-    label: "Gmail / Google Workspace",
-    domains: ["gmail.com", "googlemail.com"],
-  },
-  {
-    id: "outlook",
-    label: "Outlook.com / Hotmail",
-    domains: ["outlook.com", "hotmail.com", "live.com", "msn.com"],
-  },
-  { id: "office", label: "Outlook for work or school", domains: [] },
-];
-
-export const webmailLabel = (provider: Provider) =>
-  WEBMAIL.find((w) => w.id === provider)?.label ?? provider;
-
-export function providerFor(email: string): Provider | null {
-  const domain = email.split("@")[1]?.toLowerCase() ?? "";
-  return WEBMAIL.find((w) => w.domains.includes(domain))?.id ?? null;
 }

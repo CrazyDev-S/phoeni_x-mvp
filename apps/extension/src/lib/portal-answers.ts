@@ -1,6 +1,6 @@
 /** How the background answers each thing the portal may ask (`lib/portal-protocol`). */
 import { getSettings } from "./api";
-import { sendDue, test, type TestMailbox } from "./outreach";
+import { mailTabs, sendDue, test, type TestMailbox } from "./mail";
 import { checkAll } from "./portal-bridge";
 import type { PortalRequest } from "./portal-protocol";
 import { readProfile } from "./upwork-profile";
@@ -13,12 +13,15 @@ const ANSWERS: Record<
   "upwork:check": () => checkAll(),
   "upwork:profile": (request, beside) => readProfile(String(request.url ?? ""), beside),
   "upwork:client": (request) => findClientOnOpen(String(request.url ?? "")),
-  "outreach:hello": async () => ({ signedIn: Boolean((await getSettings()).token) }),
-  "outreach:send": async () => {
+  "mail:hello": async () => ({
+    signedIn: Boolean((await getSettings()).token),
+    tabs: (await mailTabs()).map(({ provider, email }) => ({ provider, email })),
+  }),
+  "mail:send": async () => {
     void sendDue();
     return { started: true };
   },
-  "outreach:test": (request) => test(request.mailbox as TestMailbox),
+  "mail:test": (request) => test(request.mailbox as TestMailbox),
 };
 
 /** The result, or null when it could not be finished. `beside` is the portal's own tab, when it has one. */

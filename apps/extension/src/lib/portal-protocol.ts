@@ -6,9 +6,9 @@
  *   extension -> { source: "phoenix-extension", type: `${type}:started`, id }  at once
  *   extension -> { source: "phoenix-extension", type: `${type}:done`, id, result }  null when it failed
  *
- * "outreach:hello", "outreach:send" and "outreach:test" are Outreach: is the
- * extension here, send the outbox now, and send a mailbox a test email
- * (`lib/outreach`). "upwork:check" is the job list's Refresh; "upwork:profile"
+ * "mail:hello", "mail:send" and "mail:test" are Email: is the extension here
+ * (and which webmail tabs are open), send the outbox now, and send a mailbox a
+ * test email (`lib/mail`). "upwork:check" is the job list's Refresh; "upwork:profile"
  * reads a freelancer's Upwork profile for the profile form (`lib/upwork-profile`);
  * "upwork:client" has the card on a posting the portal just opened find its
  * client (`lib/upwork-watch`).
@@ -18,9 +18,9 @@ export const PORTAL_REQUESTS = [
   "upwork:check",
   "upwork:profile",
   "upwork:client",
-  "outreach:hello",
-  "outreach:send",
-  "outreach:test",
+  "mail:hello",
+  "mail:send",
+  "mail:test",
 ] as const;
 
 export interface PortalRequest {

@@ -2,65 +2,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, Field
 
 from app.models.enums import OutreachStatus
-
-Provider = Literal["gmail", "outlook", "office"]
-
-
-class MailboxIn(BaseModel):
-    provider: Provider
-    email: EmailStr
-    daily_limit: int = Field(default=40, ge=1, le=500)
-
-
-class MailboxPatch(BaseModel):
-    daily_limit: int = Field(ge=1, le=500)
-
-
-class MailboxOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: uuid.UUID
-    provider: Provider
-    email: str
-    daily_limit: int
-    verified_at: datetime | None
-    problem: str
-    sent_today: int = 0
-
-
-class MailboxTested(BaseModel):
-    # What the extension saw sending the mailbox a test email to itself.
-    sent: bool
-    problem: str = Field(default="", max_length=500)
-
-
-class OutboxItem(BaseModel):
-    contact_id: uuid.UUID
-    mailbox_id: uuid.UUID
-    provider: Provider
-    from_email: str
-    to: str
-    subject: str
-    body: str
-
-
-class OutboxNext(BaseModel):
-    # The email to send now, already marked sending; None when nothing is due.
-    item: OutboxItem | None = None
-    # Seconds until the next one is due, when more wait on a mailbox's gap.
-    wait_seconds: int | None = None
-
-
-class DeliveryIn(BaseModel):
-    # sent; mailbox: the mailbox can't send (signed out, the page changed), so it is held
-    # and the email waits; temporary: try again later; failed: this email can't go.
-    outcome: Literal["sent", "mailbox", "temporary", "failed"]
-    problem: str = Field(default="", max_length=500)
+from app.schemas.mail import MailboxOut
 
 
 class ListOut(BaseModel):

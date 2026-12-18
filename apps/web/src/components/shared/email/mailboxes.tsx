@@ -7,22 +7,19 @@ import {
   MailPlus,
   Pencil,
   Puzzle,
+  RotateCw,
   Send,
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDelete } from "@/components/confirm-delete";
 import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
-import { useExtension } from "@/components/remote/outreach/use-extension";
+import { Panel, PanelHead } from "@/components/panel";
+import { useMailState } from "@/components/shared/email/use-mail-state";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -32,71 +29,64 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { testMailbox } from "@/lib/extension-bridge";
+import { type MailTab, testMailbox } from "@/lib/extension-bridge";
 import {
   type Mailbox,
   type MailboxForm,
-  OUTREACH_KEY,
+  MAIL_KEY,
   type Provider,
   WEBMAIL,
-  outreach,
+  hasTab,
+  mail,
   providerFor,
+  webmailApp,
   webmailLabel,
-} from "@/lib/outreach";
+} from "@/lib/mail";
 import { cn } from "@/lib/utils";
 
 const EMPTY: MailboxForm = { provider: "gmail", email: "", daily_limit: 40 };
 
-/** Where outreach sends from: the user's own webmail, which the PhoeniX extension uses in this browser. */
-export function MailboxDialog({
-  mailboxes,
-  open,
-  onOpenChange,
-}: {
-  mailboxes: Mailbox[];
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}) {
+/**
+ * Where every email goes out from: the user's own webmail, which the PhoeniX
+ * extension writes and sends in, in their tab, as they would by hand.
+ */
+export function Mailboxes({ mailboxes }: { mailboxes: Mailbox[] }) {
   const [editing, setEditing] = useState<Mailbox | null>(null);
   const [adding, setAdding] = useState(mailboxes.length === 0);
-  const extension = useExtension();
+  const state = useMailState();
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        onOpenChange(next);
-        if (!next) {
-          setEditing(null);
-          setAdding(mailboxes.length === 0);
-        }
-      }}
-    >
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Mailboxes</DialogTitle>
-        </DialogHeader>
-        {extension && extension !== "ready" && (
-          <p className="text-warning flex items-center gap-2 text-xs">
-            <Puzzle className="size-3.5 shrink-0" />
-            {extension === "absent"
-              ? "Emails go out through the PhoeniX extension, and it isn't running in your browser."
-              : "Sign in to the PhoeniX extension so it can send."}
-          </p>
+    <Panel>
+      <PanelHead title="Mailboxes" count={mailboxes.length || undefined}>
+        {!adding && !editing && (
+          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+            <MailPlus />
+            Add a mailbox
+          </Button>
         )}
-        {mailboxes.length > 0 && (
-          <ul className="divide-y rounded-lg border">
-            {mailboxes.map((m) => (
-              <MailboxRow
-                key={m.id}
-                mailbox={m}
-                canTest={extension === "ready"}
-                onEdit={() => setEditing(m)}
-              />
-            ))}
-          </ul>
-        )}
-        {adding || editing ? (
+      </PanelHead>
+      {state && state.extension !== "ready" && (
+        <p className="text-warning flex items-center gap-2 border-b px-3 py-2 text-xs">
+          <Puzzle className="size-3.5 shrink-0" />
+          {state.extension === "absent"
+            ? "Emails go out through the PhoeniX extension, and it isn't running in this browser."
+            : "Sign in to the PhoeniX extension so it can send."}
+        </p>
+      )}
+      {mailboxes.length > 0 && (
+        <ul className="divide-y">
+          {mailboxes.map((m) => (
+            <MailboxRow
+              key={m.id}
+              mailbox={m}
+              tabs={state?.extension === "ready" ? state.tabs : null}
+              onEdit={() => setEditing(m)}
+            />
+          ))}
+        </ul>
+      )}
+      {(adding || editing) && (
+        <div className={cn("p-3", mailboxes.length > 0 && "border-t")}>
           <MailboxEditor
             key={editing?.id ?? "new"}
             editing={editing}
@@ -105,23 +95,14 @@ export function MailboxDialog({
               setAdding(false);
             }}
           />
-        ) : (
-          <Button
-            variant="outline"
-            className="justify-self-start"
-            onClick={() => setAdding(true)}
-          >
-            <MailPlus />
-            Add a mailbox
-          </Button>
-        )}
-      </DialogContent>
-    </Dialog>
+        </div>
+      )}
+    </Panel>
   );
 }
 
 /** Gmail's red, Outlook's blue: which webmail sends, at a glance. */
-function WebmailMark({ provider }: { provider: Provider }) {
+export function WebmailMark({ provider }: { provider: Provider }) {
   return (
     <span
       aria-hidden
@@ -135,18 +116,51 @@ function WebmailMark({ provider }: { provider: Provider }) {
   );
 }
 
+/** Whether the mailbox can send right now: its tab is open in this browser, or it waits for one. */
+export function TabNote({
+  mailbox,
+  tabs,
+  className,
+}: {
+  mailbox: Mailbox;
+  tabs: MailTab[] | null;
+  className?: string;
+}) {
+  if (!tabs) return null;
+  const app = webmailApp(mailbox.provider);
+  return hasTab(mailbox, tabs) ? (
+    <span
+      className={cn("text-success inline-flex items-center gap-1", className)}
+    >
+      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+      {app} open here
+    </span>
+  ) : (
+    <span
+      className={cn("text-warning inline-flex items-center gap-1", className)}
+      title={`Emails are written and sent in your own ${app} tab. They wait until one is open.`}
+    >
+      <span
+        className="size-1.5 rounded-full border border-current"
+        aria-hidden
+      />
+      Open {app}
+      {mailbox.provider === "gmail" ? ` as ${mailbox.email}` : ""} to send
+    </span>
+  );
+}
+
 function MailboxRow({
   mailbox,
-  canTest,
+  tabs,
   onEdit,
 }: {
   mailbox: Mailbox;
-  canTest: boolean;
+  tabs: MailTab[] | null;
   onEdit: () => void;
 }) {
   const client = useQueryClient();
-  const refresh = () =>
-    client.invalidateQueries({ queryKey: OUTREACH_KEY, exact: true });
+  const refresh = () => client.invalidateQueries({ queryKey: MAIL_KEY });
   const test = useMutation({
     mutationFn: () => testMailbox(mailbox),
     onSuccess: (outcome) => {
@@ -160,8 +174,8 @@ function MailboxRow({
       else toast.error(outcome.result.problem);
     },
   });
-  const remove = useMutation({
-    mutationFn: () => outreach.removeMailbox(mailbox.id),
+  const resume = useMutation({
+    mutationFn: () => mail.resumeMailbox(mailbox.id),
     onSuccess: refresh,
   });
   const ok = !mailbox.problem;
@@ -179,24 +193,39 @@ function MailboxRow({
             <CircleAlert className="text-warning size-3.5 shrink-0" />
           )}
         </p>
-        <p
-          className={cn(
-            "truncate text-xs",
-            ok ? "text-muted-foreground" : "text-warning",
-          )}
-        >
-          {ok
-            ? `${webmailLabel(mailbox.provider)} · ${mailbox.sent_today}/${mailbox.daily_limit} sent in 24h`
-            : mailbox.problem}
-        </p>
+        {ok ? (
+          <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-xs">
+            <span>{webmailLabel(mailbox.provider)}</span>
+            <span className="tabular-nums">
+              {mailbox.sent_today}/{mailbox.daily_limit} sent in 24h
+            </span>
+            <TabNote mailbox={mailbox} tabs={tabs} />
+          </p>
+        ) : (
+          <p className="text-warning truncate text-xs" title={mailbox.problem}>
+            {mailbox.problem}
+          </p>
+        )}
       </div>
-      {canTest && (
+      {!ok && (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={resume.isPending}
+          onClick={() => resume.mutate()}
+          title="Fixed it (signed in again, say): send its emails again"
+        >
+          <RotateCw />
+          Try again
+        </Button>
+      )}
+      {tabs && (
         <Button
           size="xs"
           variant="ghost"
           disabled={test.isPending}
           onClick={() => test.mutate()}
-          title="Send this mailbox a test email from your browser"
+          title="Send this mailbox a test email, written in its own tab"
         >
           {test.isPending ? <Spinner /> : <Send />}
           {test.isPending ? "Sending…" : "Test"}
@@ -205,16 +234,22 @@ function MailboxRow({
       <Button size="xs" variant="ghost" onClick={onEdit} aria-label="Edit">
         <Pencil />
       </Button>
-      <Button
-        size="xs"
-        variant="ghost"
-        disabled={remove.isPending}
-        onClick={() => remove.mutate()}
-        aria-label="Remove"
-        className="hover:text-destructive"
-      >
-        <Trash2 />
-      </Button>
+      <ConfirmDelete
+        label={mailbox.email}
+        description="Emails still waiting to go from it are marked failed, to send again from another mailbox. Sent ones stay in the outbox."
+        onDelete={() => mail.removeMailbox(mailbox.id)}
+        onDeleted={() => void refresh()}
+        trigger={
+          <Button
+            size="xs"
+            variant="ghost"
+            aria-label="Remove"
+            className="hover:text-destructive"
+          >
+            <Trash2 />
+          </Button>
+        }
+      />
     </li>
   );
 }
@@ -241,10 +276,10 @@ function MailboxEditor({
   const save = useMutation({
     mutationFn: () =>
       editing
-        ? outreach.changeMailbox(editing.id, form.daily_limit)
-        : outreach.addMailbox(form),
+        ? mail.changeMailbox(editing.id, form.daily_limit)
+        : mail.addMailbox(form),
     onSuccess: (box) => {
-      void client.invalidateQueries({ queryKey: OUTREACH_KEY, exact: true });
+      void client.invalidateQueries({ queryKey: MAIL_KEY });
       toast.success(`${box.email} ${editing ? "saved" : "added"}`);
       onDone();
     },
@@ -253,7 +288,7 @@ function MailboxEditor({
 
   return (
     <form
-      className="space-y-3 rounded-lg border p-3"
+      className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) save.mutate();
