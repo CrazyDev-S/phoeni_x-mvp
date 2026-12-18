@@ -17,6 +17,13 @@ class ApplyQuestion(BaseModel):
     options: list[str] = Field(default_factory=list)
 
 
+class LastPageOut(BaseModel):
+    """Where a job's browser was left when its run ended."""
+
+    url: str
+    at: datetime
+
+
 class ApplyJobOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -40,6 +47,8 @@ class ApplyJobOut(BaseModel):
     live: bool = False
     # True when a pending_code has been set but not yet consumed.
     has_pending_code: bool = False
+    # The page its browser was left on, once it has run; its picture is the job's screenshot.
+    last_page: LastPageOut | None = None
 
 
 class ApplyCompanyOut(BaseModel):

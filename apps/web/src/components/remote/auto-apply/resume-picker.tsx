@@ -32,26 +32,21 @@ export function ResumePicker({ job, resumes, onDone }: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-4 p-6">
-      <div>
-        <p className="text-sm font-medium">Choose a resume for this job</p>
-        <p className="text-muted-foreground mt-0.5 text-xs">
-          {job.title} · {job.company_name}
-        </p>
-      </div>
+    <div className="flex flex-col gap-3 p-4">
+      <p className="text-sm font-medium">Choose a resume for this job</p>
+      <Select value={selected} onValueChange={setSelected}>
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder="Pick a resume" />
+        </SelectTrigger>
+        <SelectContent>
+          {resumes.map((r) => (
+            <SelectItem key={r.id} value={r.id}>
+              {r.display_name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={selected} onValueChange={setSelected}>
-          <SelectTrigger className="w-72">
-            <SelectValue placeholder="Pick a resume" />
-          </SelectTrigger>
-          <SelectContent>
-            {resumes.map((r) => (
-              <SelectItem key={r.id} value={r.id}>
-                {r.display_name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
         <Button variant="brand" disabled={!selected || busy} onClick={submit}>
           {busy ? "Tailoring…" : "Tailor & apply"}
         </Button>

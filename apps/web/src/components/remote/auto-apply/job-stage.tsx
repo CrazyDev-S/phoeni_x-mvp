@@ -1,34 +1,45 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, CheckCircle2, ExternalLink, FileText, Mail, RotateCcw, SkipForward } from "lucide-react";
+import { AlertCircle, CheckCircle2, ExternalLink, FileText, RotateCcw, SkipForward } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { Panel } from "@/components/panel";
+import { CodeEntry } from "@/components/remote/auto-apply/code-entry";
 import { LiveBrowser } from "@/components/remote/auto-apply/live-browser";
 import { PostingView } from "@/components/remote/auto-apply/posting-view";
 import { Questions } from "@/components/remote/auto-apply/questions";
 import { ResumePicker } from "@/components/remote/auto-apply/resume-picker";
 import { StepStrip } from "@/components/remote/auto-apply/step-strip";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { formatDateTime } from "@/lib/format";
 import { AUTO_APPLY_KEY, autoApply, type ApplyJob, type AutoApply } from "@/lib/auto-apply";
-import { request } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import { tailoredPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 
-/** A posting fills the window below the job's own lines, as a tab would, less what sits above them (`--above`, the proxy bar in the app). */
-const TALL = "h-[max(400px,calc(100svh_-_13.5rem_-_var(--above,0px)))]";
-/** Less the line saying what is wrong. */
-const TALL_UNDER_NOTICE = "h-[max(400px,calc(100svh_-_16.75rem_-_var(--above,0px)))]";
+/**
+ * The page fills the window below the job's own lines, as a tab would, less the
+ * line saying what is wrong when there is one, and less whatever the page puts
+ * above them (`--above`, the proxy bar in the app). What the job asks of the
+ * user sits beside it and is never taller.
+ */
+const ROOM = {
+  page: "h-[max(400px,calc(100svh_-_13.5rem_-_var(--above,0px)))]",
+  side: "max-h-[max(400px,calc(100svh_-_13.5rem_-_var(--above,0px)))]",
+};
+const ROOM_UNDER_NOTICE = {
+  page: "h-[max(400px,calc(100svh_-_16.75rem_-_var(--above,0px)))]",
+  side: "max-h-[max(400px,calc(100svh_-_16.75rem_-_var(--above,0px)))]",
+};
 
 /**
- * One job: its browser while it runs, its questions when it is stuck, its result after.
- * `after` is the job that follows it; `next` is what a queued one waits for.
+ * One job, watched from start to end in its browser: the posting while it waits
+ * and its resume is made, the live page while it fills the form, and the page it
+ * was left on after. Whatever only the user can give goes beside the page, never
+ * in its place. `after` is the job that follows it; `next` is what a queued one waits for.
  */
 export function JobStage({
   job,
@@ -60,6 +71,26 @@ export function JobStage({
   const stuck = job.status === "waiting" && !job.live;
   const needsResume = job.step === "Pick a resume for this job";
   const needsCode = stuck && !job.questions.length && /check your email|security code|verification code/i.test(job.problem);
+  const room = job.problem ? ROOM_UNDER_NOTICE : ROOM;
+  const line = lineFor(job, next);
+
+  const ask = needsResume ? (
+    <ResumePicker key={job.id} job={job} resumes={resumes} onDone={refresh} />
+  ) : needsCode ? (
+    <CodeEntry
+      key={job.id}
+      pending={submitCode.isPending || job.has_pending_code}
+      onSubmit={(code) => submitCode.mutate(code)}
+    />
+  ) : job.questions.length > 0 ? (
+    <Questions
+      key={job.id}
+      jobId={job.id}
+      questions={job.questions}
+      busy={answer.isPending}
+      onAnswer={(answers) => answer.mutate(answers)}
+    />
+  ) : null;
 
   return (
     <div className="min-w-0 space-y-3">
@@ -107,116 +138,75 @@ export function JobStage({
 
       <StepStrip job={job} after={after} />
       {error && <ErrorAlert>{error.message}</ErrorAlert>}
-      {job.problem && job.status !== "failed" && job.status !== "skipped" && (
+      {job.problem && (
         <p className="border-warning/40 bg-warning/10 rounded-md border px-3 py-2 text-[13px]">{job.problem}</p>
       )}
 
-      {job.live ? (
-        <LiveBrowser key={job.id} jobId={job.id} url={job.url} yours={job.status === "waiting"} />
-      ) : needsResume ? (
-        <Panel>
-          <ResumePicker key={job.id} job={job} resumes={resumes} onDone={refresh} />
-        </Panel>
-      ) : needsCode ? (
-        <CodeEntry
-          key={job.id}
-          pending={submitCode.isPending || job.has_pending_code}
-          onSubmit={(code) => submitCode.mutate(code)}
-        />
-      ) : job.questions.length > 0 ? (
-        /* Split: job posting on left, questions form on right */
-        <div className={cn("flex gap-3", job.problem ? TALL_UNDER_NOTICE : TALL)}>
-          <PostingView jobId={job.id} url={job.url} className="hidden min-w-0 flex-1 lg:flex" />
-          <Panel className="w-80 shrink-0 overflow-y-auto">
-            <Questions
-              key={job.id}
-              jobId={job.id}
-              questions={job.questions}
-              busy={answer.isPending}
-              onAnswer={(answers) => answer.mutate(answers)}
-            />
-          </Panel>
-        </div>
-      ) : job.status === "applied" ? (
-        <Panel className="p-4 space-y-2">
-          <div className="flex items-center gap-2 text-success text-sm font-semibold">
-            <CheckCircle2 className="size-4 shrink-0" />
-            Application submitted
-            {job.submitted_at && (
-              <span className="text-muted-foreground font-normal ml-auto text-xs">
-                {formatDateTime(job.submitted_at, "d MMM, h:mm a")}
-              </span>
-            )}
-          </div>
-          {job.tailored_resume_id && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <FileText className="size-3.5 shrink-0" />
-              <Link href={tailoredPath(job.tailored_resume_id)} className="hover:underline hover:text-foreground">
-                View tailored resume
-              </Link>
-            </div>
-          )}
-          {job.cost_usd_micros >= 5000 && (
-            <p className="text-xs text-muted-foreground">AI cost: ${(job.cost_usd_micros / 1e6).toFixed(2)}</p>
-          )}
-        </Panel>
-      ) : job.status === "failed" || job.status === "skipped" ? (
-        <Panel className="p-4 space-y-2">
-          <div className={`flex items-center gap-2 text-sm font-semibold ${job.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
-            <AlertCircle className="size-4 shrink-0" />
-            {job.status === "failed" ? "Failed" : "Skipped"}
-            {job.step && <span className="font-normal text-xs ml-1">· at {job.step}</span>}
-          </div>
-          {job.problem && (
-            <p className="text-xs text-muted-foreground leading-relaxed">{job.problem}</p>
-          )}
-        </Panel>
-      ) : job.status === "queued" ? (
-        <PostingView jobId={job.id} url={job.url} className={TALL}>
-          {next}
-        </PostingView>
-      ) : (
-        <PostingView jobId={job.id} url={job.url} className={TALL}>
-          <Spinner className="size-4" />
-          {job.step || "Getting ready…"}
-        </PostingView>
-      )}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+        {job.live ? (
+          <LiveBrowser
+            key={job.id}
+            jobId={job.id}
+            url={job.url}
+            yours={job.status === "waiting"}
+            className="min-w-0 lg:flex-1"
+          >
+            {line}
+          </LiveBrowser>
+        ) : (
+          <PostingView
+            jobId={job.id}
+            url={job.url}
+            last={job.last_page}
+            className={cn("min-w-0 lg:flex-1", room.page)}
+          >
+            {line}
+          </PostingView>
+        )}
+        {ask && <Panel className={cn("shrink-0 overflow-y-auto lg:w-80", room.side)}>{ask}</Panel>}
+      </div>
     </div>
   );
 }
 
-/** Paste the email verification code so the backend can enter it into the form. */
-function CodeEntry({ pending, onSubmit }: { pending: boolean; onSubmit: (code: string) => void }) {
-  const [code, setCode] = useState("");
-  return (
-    <Panel className="p-6 space-y-4">
-      <div className="flex items-start gap-3">
-        <Mail className="text-muted-foreground mt-0.5 size-5 shrink-0" />
-        <div className="space-y-1">
-          <p className="text-sm font-medium">Check your email for a verification code</p>
-          <p className="text-muted-foreground text-xs leading-relaxed">
-            The site sent a one-time code to your email. Paste it here and the AI will enter it into the form automatically.
-          </p>
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <Input
-          className="max-w-[14rem] font-mono tracking-widest"
-          placeholder="e.g. 46333190"
-          value={code}
-          disabled={pending}
-          onChange={(e) => setCode(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" && code.trim() && !pending) onSubmit(code.trim()); }}
-        />
-        <Button
-          variant="brand"
-          disabled={!code.trim() || pending}
-          onClick={() => onSubmit(code.trim())}
-        >
-          {pending ? <Spinner /> : null}
-          {pending ? "Submitting…" : "Submit"}
-        </Button>
-      </div>
-    </Panel>
-  );
+/**
+ * What the job is doing, or how it ended, on the line above its page. A job
+ * waiting for the user has none: the notice says what for, and the panel beside asks.
+ */
+function lineFor(job: ApplyJob, next: ReactNode): ReactNode {
+  switch (job.status) {
+    case "queued":
+      return next;
+    case "running":
+      return (
+        <>
+          <Spinner className="size-4" />
+          {job.step || "Getting ready…"}
+        </>
+      );
+    case "applied":
+      return (
+        <span className="text-success flex min-w-0 flex-1 items-center gap-2">
+          <CheckCircle2 className="size-4 shrink-0" />
+          Application submitted
+          {job.submitted_at && (
+            <span className="text-muted-foreground ml-auto font-normal">
+              {formatDateTime(job.submitted_at, "d MMM, h:mm a")}
+            </span>
+          )}
+        </span>
+      );
+    case "failed":
+      return (
+        <span className="text-destructive flex items-center gap-2">
+          <AlertCircle className="size-4 shrink-0" />
+          Failed
+          {job.step && <span className="font-normal">at {job.step}</span>}
+        </span>
+      );
+    case "skipped":
+      return <span className="text-muted-foreground">Skipped</span>;
+    default:
+      return null;
+  }
 }

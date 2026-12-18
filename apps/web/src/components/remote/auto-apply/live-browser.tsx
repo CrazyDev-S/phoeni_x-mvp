@@ -1,7 +1,7 @@
 "use client";
 
 import { Hand, Lock } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { API_URL, tokens } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -14,11 +14,26 @@ const BUTTONS = ["left", "middle", "right"];
 /**
  * The embedded browser: a job's page as it runs, streamed from the server.
  * While the job waits for a person (`yours`), mouse and keyboard go to the page.
+ * `children` is what the job is doing, on a line below the address. When the
+ * stream ends its last frame stays, until the page's own picture replaces it.
  */
-export function LiveBrowser({ jobId, url, yours }: { jobId: string; url: string; yours: boolean }) {
+export function LiveBrowser({
+  jobId,
+  url,
+  yours,
+  children,
+  className,
+}: {
+  jobId: string;
+  url: string;
+  yours: boolean;
+  children?: ReactNode;
+  className?: string;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const socket = useRef<WebSocket | null>(null);
-  const [state, setState] = useState<"opening" | "live" | "ended">("opening");
+  // "left": it ended after showing the page, whose last frame is still drawn.
+  const [state, setState] = useState<"opening" | "live" | "left" | "ended">("opening");
 
   useEffect(() => {
     let closed = false;
@@ -35,7 +50,7 @@ export function LiveBrowser({ jobId, url, yours }: { jobId: string; url: string;
       }
       picture.close();
     };
-    ws.onclose = () => !closed && setState("ended");
+    ws.onclose = () => !closed && setState((s) => (s === "live" ? "left" : "ended"));
     return () => {
       closed = true;
       ws.close();
@@ -73,6 +88,7 @@ export function LiveBrowser({ jobId, url, yours }: { jobId: string; url: string;
       className={cn(
         "bg-card overflow-hidden rounded-lg border transition-shadow",
         yours && "border-brand ring-brand/30 ring-4",
+        className,
       )}
     >
       <div className="bg-muted/60 flex h-9 items-center gap-2 border-b px-3">
@@ -91,6 +107,9 @@ export function LiveBrowser({ jobId, url, yours }: { jobId: string; url: string;
           </span>
         )}
       </div>
+      {children != null && (
+        <div className="flex min-h-9 items-center gap-2 border-b px-3 py-1 text-xs font-medium">{children}</div>
+      )}
       <div className="relative">
         <canvas
           ref={canvas}
@@ -113,7 +132,7 @@ export function LiveBrowser({ jobId, url, yours }: { jobId: string; url: string;
             emit(e.key.length === 1 ? { type: "text", text: e.key } : { type: "key", key: e.key });
           }}
         />
-        {state !== "live" && (
+        {(state === "opening" || state === "ended") && (
           <p className="text-muted-foreground absolute inset-0 grid place-items-center text-[13px]">
             {state === "opening" ? "Opening the browser" : "This page has closed"}
           </p>

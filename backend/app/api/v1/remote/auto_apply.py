@@ -21,7 +21,7 @@ from app.models.profile import AutofillProfile
 from app.models.resume import BaseResume, TailoredResume
 from app.remote.resume.parser import parse as parse_resume
 from app.remote.autoapply import boards, queue, runner, services
-from app.remote.autoapply.browser import LIVE, picture
+from app.remote.autoapply.browser import LAST, LIVE, picture
 from app.remote.autoapply.sources import SourceError, posting_at, resolve
 from app.schemas.auto_apply import (
     ApplyAnswersIn,
@@ -35,6 +35,7 @@ from app.schemas.auto_apply import (
     JobPage,
     JobPagesIn,
     JobSiteOut,
+    LastPageOut,
     LinkProblem,
     LinksOut,
     ResumePickIn,
@@ -104,6 +105,7 @@ async def overview(user: CurrentUser, session: Session) -> AutoApplyOut:
             ApplyJobOut.model_validate(j).model_copy(update={
                 "live": j.id in LIVE,
                 "has_pending_code": bool(j.pending_code),
+                "last_page": LastPageOut(url=last.url, at=last.at) if (last := LAST.get(j.id)) else None,
             })
             for j in jobs
         ],
@@ -350,8 +352,13 @@ def _requeue(job: ApplyJob) -> None:
 
 @router.get("/jobs/{job_id}/screenshot")
 async def job_screenshot(job_id: uuid.UUID, user: CurrentUser, session: Session) -> FastAPIResponse:
-    """A picture of the posting, for the website: most sites refuse to be framed there."""
+    """A picture of the page the job's browser was left on, or before it has run, of its posting.
+
+    A picture, as most sites refuse to be framed on the website.
+    """
     job = await _job(session, user, job_id)
+    if last := LAST.get(job.id):
+        return FastAPIResponse(content=last.image, media_type="image/jpeg")
     try:
         image = await picture(job.url)
     except PlaywrightError as exc:

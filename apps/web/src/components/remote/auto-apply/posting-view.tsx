@@ -13,18 +13,22 @@ import { autoApply } from "@/lib/auto-apply";
 import { cn } from "@/lib/utils";
 
 /**
- * A job's posting as its site shows it: the live page in the desktop app, where
- * no site can refuse it, and a picture of it on the website, where most do.
+ * A job's page when its browser is not running. Before it has run, its posting
+ * as the site shows it: the live page in the desktop app, where no site can
+ * refuse it, and a picture of it on the website, where most do. Once it has run
+ * (`last`), a picture of the whole page its browser was left on, in both.
  * `children` is what the job is doing or waiting for, on a line above the page.
  */
 export function PostingView({
   jobId,
   url,
+  last,
   children,
   className,
 }: {
   jobId: string;
   url: string;
+  last?: { url: string; at: string } | null;
   children?: ReactNode;
   className?: string;
 }) {
@@ -36,22 +40,23 @@ export function PostingView({
   );
   return (
     <div className={cn("bg-card flex flex-col overflow-hidden rounded-md border", className)}>
-      {desktop ? (
+      {desktop && !last ? (
         <WebPage url={url}>{line}</WebPage>
       ) : (
         <>
-          <AddressBar url={url} />
+          <AddressBar url={last?.url ?? url} />
           {line}
-          <Picture key={jobId} jobId={jobId} url={url} />
+          <Picture key={jobId} jobId={jobId} url={url} taken={last?.at} />
         </>
       )}
     </div>
   );
 }
 
-function Picture({ jobId, url }: { jobId: string; url: string }) {
+/** `taken` is when the job's browser left its page; a new run takes a new picture. */
+function Picture({ jobId, url, taken }: { jobId: string; url: string; taken?: string }) {
   const { data, error } = useQuery({
-    queryKey: ["posting-picture", jobId],
+    queryKey: ["posting-picture", jobId, taken],
     queryFn: () => autoApply.picture(jobId),
     staleTime: Infinity,
     retry: false,
@@ -87,7 +92,7 @@ function Picture({ jobId, url }: { jobId: string; url: string }) {
       ) : (
         <>
           <Spinner className="size-5" />
-          <p>Opening the posting</p>
+          <p>{taken ? "Loading the page" : "Opening the posting"}</p>
         </>
       )}
     </div>

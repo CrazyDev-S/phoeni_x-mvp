@@ -13,6 +13,8 @@ import base64
 import contextlib
 import logging
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -28,6 +30,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 
 from app.core.net import refused
+from app.core.timezone import utc_now
 
 log = logging.getLogger("autoapply")
 VIEWPORT = {"width": 1280, "height": 800}
@@ -38,6 +41,20 @@ _browser: Browser | None = None
 _lock = asyncio.Lock()
 # Every page open now, by the job it is for.
 LIVE: dict[uuid.UUID, LivePage] = {}
+
+
+@dataclass(frozen=True)
+class LastPage:
+    """The whole page a job's browser was left on, as a JPEG: how its run ended."""
+
+    url: str
+    at: datetime
+    image: bytes
+
+
+# By job, oldest first. Kept in memory: after a restart a job shows its posting again.
+LAST: dict[uuid.UUID, LastPage] = {}
+KEPT_LAST = 60
 
 
 class LivePage:
@@ -103,8 +120,20 @@ class LivePage:
             elif kind == "key":
                 await self.page.keyboard.press(str(event["key"])[:30])
 
-    async def close(self) -> None:
+    async def close(self, *, keep: bool = True) -> None:
+        """Close the page. With ``keep``, a picture of where it was left stays to look back on."""
+        shot = None
+        if keep:
+            with contextlib.suppress(PlaywrightError):
+                image = await self.page.screenshot(type="jpeg", quality=70, full_page=True, timeout=5_000)
+                shot = LastPage(self.page.url, utc_now(), image)
+        # Together, so a viewer goes from the live page straight to its picture.
         LIVE.pop(self.job_id, None)
+        if shot:
+            LAST.pop(self.job_id, None)
+            while len(LAST) >= KEPT_LAST:
+                del LAST[next(iter(LAST))]
+            LAST[self.job_id] = shot
         for queue in list(self._viewers):
             if queue.full():
                 queue.get_nowait()
@@ -200,7 +229,7 @@ async def _chromium() -> Browser:
 async def shut_down() -> None:
     global _playwright, _browser
     for live in list(LIVE.values()):
-        await live.close()
+        await live.close(keep=False)
     if _browser is not None:
         with contextlib.suppress(PlaywrightError):
             await _browser.close()

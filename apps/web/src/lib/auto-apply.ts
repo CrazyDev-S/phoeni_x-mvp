@@ -26,6 +26,8 @@ export interface ApplyJob {
   cost_usd_micros: number;
   live: boolean;
   has_pending_code: boolean;
+  /** The page its browser was left on when its run ended; its picture is the job's screenshot. */
+  last_page: { url: string; at: string } | null;
   description_text: string;
 }
 
