@@ -53,6 +53,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** The error's own fields, when the server sent more than a message. */
+    readonly detail?: unknown,
   ) {
     super(message);
   }
@@ -84,7 +86,7 @@ export async function api<T = unknown>(path: string, init: RequestInit = {}): Pr
         ? detail
         : ((detail as { message?: string })?.message ?? `Request failed (${res.status})`);
     const code = (detail as { code?: string })?.code ?? String(res.status);
-    throw new ApiError(res.status, code, message);
+    throw new ApiError(res.status, code, message, detail);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

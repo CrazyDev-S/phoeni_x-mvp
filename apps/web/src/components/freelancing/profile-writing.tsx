@@ -7,6 +7,7 @@ import { Panel, PanelHead } from "@/components/panel";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { copyText } from "@/lib/clipboard";
 import { isSaved, versionLabel, type ProfileVersion, type StackBrief } from "@/lib/profile-writer";
 import { cn } from "@/lib/utils";
 
@@ -199,7 +200,7 @@ export function CopyButton({ text, label, className }: { text: string; label?: s
         className,
       )}
       onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
+        void copyText(text).then(() => {
           setCopied(true);
           setTimeout(() => setCopied(false), 1200);
         });

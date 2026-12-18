@@ -22,7 +22,15 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from app.api.v1 import auth, generations, settings
-from app.api.v1.freelancing import jobs, profile, profile_versions, proposals, tracking, watch
+from app.api.v1.freelancing import (
+    dashboard,
+    jobs,
+    profile,
+    profile_versions,
+    proposals,
+    tracking,
+    watch,
+)
 from app.api.v1.remote import (
     applications,
     auto_apply,
@@ -56,7 +64,7 @@ for module in (
     remote_router.include_router(module.router)
 
 freelancing_router = APIRouter(prefix="/freelancing")
-for module in (jobs, profile, profile_versions, proposals, tracking, watch):
+for module in (dashboard, jobs, profile, profile_versions, proposals, tracking, watch):
     freelancing_router.include_router(module.router)
 
 shared_router = APIRouter(prefix="/shared")

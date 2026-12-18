@@ -249,6 +249,7 @@ async def record_calls(
                 cache_read_tokens=call.get("cache_read_tokens", 0),
                 cache_write_5m_tokens=call.get("cache_write_5m_tokens", 0),
                 cache_write_1h_tokens=call.get("cache_write_1h_tokens", 0),
+                web_search_requests=call.get("web_search_requests", 0),
                 stop_reason=call.get("stop_reason"),
                 latency_ms=call.get("latency_ms"),
                 cost_usd_micros=call.get("cost_usd_micros", 0),

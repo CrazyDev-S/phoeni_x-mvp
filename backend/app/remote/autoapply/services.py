@@ -201,21 +201,15 @@ class Metered:
             elif event.type == "done":
                 stop_reason = event.data.get("stop_reason")
             yield event
-        usage = Usage(
-            input_tokens=usage_data.get("input_tokens", 0),
-            output_tokens=usage_data.get("output_tokens", 0),
-            cache_read_tokens=usage_data.get("cache_read_tokens", 0),
-            cache_write_5m_tokens=usage_data.get("cache_write_5m_tokens", 0),
-            cache_write_1h_tokens=usage_data.get("cache_write_1h_tokens", 0),
-        )
         self.calls.append(
             LLMCall(
                 user_id=self.user_id, provider=LLMProvider(self.inner.name),
                 model=getattr(self.inner, "model", ""),
                 purpose=req.purpose, stop_reason=stop_reason,
                 latency_ms=int((time.perf_counter() - started) * 1000),
-                cost_usd_micros=cost_micros(getattr(self.inner, "spec", None), usage.as_dict()),
-                **usage.as_dict(),
+                # What the adapter priced, request by request.
+                cost_usd_micros=usage_data.get("cost_usd_micros", 0),
+                **Usage.of(usage_data).as_dict(),
             )
         )
 

@@ -1,42 +1,52 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { MailPlus, Puzzle, RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RefreshCw } from "lucide-react";
+import { useEffect } from "react";
 
 import { ErrorAlert } from "@/components/error-alert";
 import { PageHero } from "@/components/page-hero";
+import { CheckSchedule } from "@/components/shared/email/check-schedule";
 import { Mailboxes } from "@/components/shared/email/mailboxes";
-import {
-  useMailState,
-  useMailboxChecks,
-} from "@/components/shared/email/use-mail-state";
+import { OpenAccounts } from "@/components/shared/email/open-accounts";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MAIL_KEY, mail } from "@/lib/mail";
+import { MAIL_KEY, OPEN_KEY, mail, testing } from "@/lib/mail";
 
 /**
- * Email accounts, in both portals: registering each one, connecting it (its
- * webmail open in this browser, where the extension writes every email), and
- * testing it, with how each stands right now. What they sent stays where it was
- * sent from: a proposal, an Outreach list.
+ * Email accounts, in both portals. Every browser with the PhoeniX extension
+ * says which Gmail and Outlook accounts it has open: those not registered are
+ * offered to register, and each registered one shows how it stands in
+ * whichever browser has it, with its test. This page shows the same in any
+ * browser or the desktop app. What they sent stays where it was sent from: a
+ * proposal, an Outreach list.
  */
 export function EmailPage() {
+  const client = useQueryClient();
   const { data: mailboxes, error } = useQuery({
     queryKey: MAIL_KEY,
     queryFn: mail.mailboxes,
-    refetchInterval: 30_000,
+    // Browsers report on the scheduled check; a test on its way is followed closely.
+    refetchInterval: (query) =>
+      query.state.data?.some(testing) ? 1_000 : 10_000,
   });
-  const state = useMailState();
-  const ready = state?.extension === "ready";
-  const checks = useMailboxChecks(mailboxes ?? [], ready);
-  const [adding, setAdding] = useState(false);
+  const { data: open } = useQuery({
+    queryKey: OPEN_KEY,
+    queryFn: mail.available,
+    refetchInterval: 10_000,
+  });
+  // Every browser with the extension online says at once, wherever this page is open.
+  const { mutate: check, isPending: checking } = useMutation({
+    mutationFn: mail.check,
+    onSettled: () => client.invalidateQueries({ queryKey: MAIL_KEY }),
+  });
+  useEffect(() => check(), [check]);
 
   if (error) return <ErrorAlert>{(error as Error).message}</ErrorAlert>;
   if (!mailboxes) return <Skeleton className="h-96 w-full" />;
 
   const readyCount = mailboxes.filter(
-    (m) => !m.problem && checks.data?.[m.id]?.state === "ready",
+    (m) => !m.problem && m.seen?.state === "ready",
   ).length;
   const sentToday = mailboxes.reduce((n, m) => n + m.sent_today, 0);
 
@@ -45,54 +55,27 @@ export function EmailPage() {
       <PageHero
         title="Email accounts"
         stats={[
-          { value: mailboxes.length, label: "Accounts" },
-          ...(ready && mailboxes.length
-            ? [{ value: readyCount, label: "Ready" }]
-            : []),
+          { value: mailboxes.length, label: "Registered" },
+          ...(mailboxes.length ? [{ value: readyCount, label: "Ready" }] : []),
           { value: sentToday, label: "Sent in 24h" },
         ]}
         actions={
-          <>
-            {ready && mailboxes.length > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={checks.isFetching}
-                onClick={() => void checks.refetch()}
-                title="Read every account's webmail tab: open, signed in as it, able to write"
-              >
-                <RefreshCw
-                  className={checks.isFetching ? "animate-spin" : undefined}
-                />
-                Check all
-              </Button>
-            )}
-            <Button size="sm" onClick={() => setAdding(true)}>
-              <MailPlus />
-              Register account
-            </Button>
-          </>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={checking}
+            onClick={() => check()}
+            title="This browser's extension says now which accounts it has open. Other browsers say so at their next scheduled check."
+          >
+            <RefreshCw className={checking ? "animate-spin" : undefined} />
+            Check now
+          </Button>
         }
       />
 
-      {state && state.extension !== "ready" && (
-        <p className="text-warning flex items-center gap-2 text-xs">
-          <Puzzle className="size-3.5 shrink-0" />
-          {state.extension === "absent"
-            ? "Every email is written in your own webmail tab by the PhoeniX extension, and it isn't running in this browser: accounts can't be checked or tested, and emails wait for it."
-            : "Sign in to the PhoeniX extension to check and test accounts: emails wait until then."}
-        </p>
-      )}
-
-      <Mailboxes
-        mailboxes={mailboxes}
-        extension={state?.extension}
-        checks={checks.data}
-        checking={checks.isFetching}
-        onCheck={() => void checks.refetch()}
-        adding={adding || mailboxes.length === 0}
-        onAdding={setAdding}
-      />
+      <CheckSchedule />
+      <OpenAccounts accounts={open ?? []} />
+      <Mailboxes mailboxes={mailboxes} />
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import {
   ArrowUpRight,
+  Ban,
   Bell,
   BellOff,
   ChevronDown,
@@ -27,7 +28,9 @@ export type View =
       /** Bumps each time the portal opened this page to find its client. */
       ask?: number;
     }
-  | { kind: "error"; error: string; signedOut: boolean };
+  | { kind: "error"; error: string; signedOut: boolean }
+  /** Not an IT role: kept out of the shared list, so there is no client to watch. */
+  | { kind: "not_it"; category: string | null };
 
 // A client seen this recently is on the posting now.
 const HERE_MS = 5 * 60_000;
@@ -60,6 +63,22 @@ export function Card({
         <div className="pill quiet">
           <LoaderCircle className="spin" />
           Reading this job…
+        </div>
+      </div>
+    );
+  }
+  if (view.kind === "not_it") {
+    return (
+      <div className="dock">
+        <div className="card note not-it" role="status">
+          <p className="note-title">
+            <Ban />
+            Not an IT role
+          </p>
+          <p className="note-body">
+            {view.category ? `${view.category} work. ` : ""}PhoeniX keeps it
+            out of the job list.
+          </p>
         </div>
       </div>
     );

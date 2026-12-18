@@ -1,5 +1,4 @@
 import { request } from "@/lib/api";
-import { sendOutboxNow } from "@/lib/extension-bridge";
 import type { Mailbox } from "@/lib/mail";
 import { styleFields } from "@/lib/resume-style";
 
@@ -134,15 +133,12 @@ export const outreach = {
     }),
   pause: (id: string) => call<ListDetail>(`/lists/${id}/pause`, "POST"),
   // The attached resume is drawn in the look chosen for every download.
-  // Into the outbox, then the extension is woken to send it now rather than at its next look.
-  send: async (id: string, contactIds?: string[]) => {
-    const detail = await call<ListDetail>(`/lists/${id}/send`, "POST", {
+  // Into the outbox: the server wakes the browser that has the mailbox, and the first goes at once.
+  send: (id: string, contactIds?: string[]) =>
+    call<ListDetail>(`/lists/${id}/send`, "POST", {
       contact_ids: contactIds ?? null,
       ...styleFields(),
-    });
-    void sendOutboxNow();
-    return detail;
-  },
+    }),
   hold: (id: string, contactIds?: string[]) =>
     call<ListDetail>(`/lists/${id}/hold`, "POST", {
       contact_ids: contactIds ?? null,

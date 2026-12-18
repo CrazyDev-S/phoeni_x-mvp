@@ -60,6 +60,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { initialsOf, nameOf, useMe } from "@/hooks/use-me";
 import { request, tokens as authTokens } from "@/lib/api";
+import { copyText } from "@/lib/clipboard";
 import { useDesktop } from "@/lib/desktop";
 import { PALETTES } from "@/lib/palettes";
 import { usePalette } from "@/lib/use-palette";
@@ -728,8 +729,7 @@ function ExtensionTokens() {
             <Button
               variant="outline"
               onClick={() => {
-                void navigator.clipboard.writeText(fresh);
-                setCopied(true);
+                void copyText(fresh).then(() => setCopied(true));
               }}
             >
               {copied ? <Check /> : <Copy />}

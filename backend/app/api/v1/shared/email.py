@@ -5,18 +5,27 @@ The server never signs in to a mailbox and holds no password. The PhoeniX
 extension takes the outbox one email at a time and sends each in the user's own
 webmail tab (``shared.mail.outbox``). What became of an email shows where it was
 written: on its proposal, or on its Outreach list.
+
+Every browser with the extension says which webmail accounts are open in it
+(``/sync``). The portal shows each registered mailbox as its best tab in any
+browser, whichever browser or device the portal itself is open in, and offers
+the accounts open and not registered (``/available``) (``shared.mail.presence``).
+Each browser also holds a live line here (``/live``): a test or an email that
+waits for a browser wakes it the moment it is committed (``shared.mail.live``).
 """
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Response, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import select
 
-from app.core.deps import CurrentUser, Session
+from app.core.deps import CurrentUser, Session, user_for_token
 from app.core.timezone import utc_now
+from app.db.session import SessionLocal
 from app.freelancing.services.tracking import proposal_submitted
 from app.models.enums import OutboxStatus as S
 from app.models.enums import ProposalKind
@@ -25,21 +34,27 @@ from app.models.mail import Mailbox, OutboxEmail
 from app.models.outreach import OutreachContact, OutreachList
 from app.remote.outreach.loop import attachment as outreach_attachment
 from app.schemas.mail import (
+    BrowserIn,
     DeliveryIn,
     MailboxIn,
     MailboxOut,
     MailboxPatch,
+    MailboxRef,
     MailboxTested,
     NextIn,
+    OpenAccount,
     OutboxItem,
     OutboxNext,
     Recipient,
     RetryIn,
+    Schedule,
     SendIn,
     SendOut,
     SentEmail,
+    SyncIn,
+    SyncOut,
 )
-from app.shared.mail import outbox, upwork
+from app.shared.mail import live, outbox, presence, upwork
 
 router = APIRouter(prefix="/email", tags=["email"])
 
@@ -55,7 +70,15 @@ def _refuse(code: int, message: str) -> HTTPException:
 async def mailboxes(user: CurrentUser, session: Session) -> list[MailboxOut]:
     """The user's mailboxes, in the order they were added."""
     rows = await session.scalars(select(Mailbox).where(Mailbox.user_id == user.id).order_by(Mailbox.created_at))
-    return [await _mailbox_out(session, m) for m in rows]
+    browsers = await presence.browsers(session, user.id)
+    return [await _mailbox_out(session, m, browsers) for m in rows]
+
+
+@router.get("/available", response_model=list[OpenAccount])
+async def available(user: CurrentUser, session: Session) -> list[OpenAccount]:
+    """The webmail accounts open in the user's browsers right now that aren't registered yet."""
+    boxes = (await session.scalars(select(Mailbox).where(Mailbox.user_id == user.id))).all()
+    return presence.unregistered(boxes, await presence.browsers(session, user.id), utc_now())
 
 
 @router.post("/mailboxes", response_model=MailboxOut, status_code=status.HTTP_201_CREATED)
@@ -81,14 +104,28 @@ async def change_mailbox(mailbox_id: uuid.UUID, body: MailboxPatch, user: Curren
     return await _mailbox_out(session, box)
 
 
+@router.post("/mailboxes/{mailbox_id}/test", response_model=MailboxOut)
+async def test_mailbox(mailbox_id: uuid.UUID, user: CurrentUser, session: Session) -> MailboxOut:
+    """A test email, sent to itself by the browser that has the mailbox open, from its own tab.
+
+    Refused, saying why, when no browser has it ready.
+    """
+    box = await _owned_mailbox(session, user.id, mailbox_id)
+    browsers = await presence.browsers(session, user.id)
+    now = utc_now()
+    seen = presence.standing(box, browsers, now)
+    refusal = presence.ask_test(box, seen, browsers, live.online(user.id), now)
+    if refusal:
+        raise _refuse(status.HTTP_409_CONFLICT, refusal)
+    live.wake(session, user.id)
+    return await _mailbox_out(session, box, browsers)
+
+
 @router.post("/mailboxes/{mailbox_id}/tested", response_model=MailboxOut)
 async def mailbox_tested(mailbox_id: uuid.UUID, body: MailboxTested, user: CurrentUser, session: Session) -> MailboxOut:
     """What the extension saw sending this mailbox a test email to itself. A pass lifts a hold."""
     box = await _owned_mailbox(session, user.id, mailbox_id)
-    if body.sent:
-        box.verified_at, box.problem = utc_now(), ""
-    else:
-        box.problem = body.problem.strip() or "The test email didn't go."
+    presence.tested(box, body.outcome, body.problem.strip(), utc_now())
     return await _mailbox_out(session, box)
 
 
@@ -97,6 +134,7 @@ async def resume_mailbox(mailbox_id: uuid.UUID, user: CurrentUser, session: Sess
     """The user's word that a held mailbox is fixed (signed in again, say): its queue goes again."""
     box = await _owned_mailbox(session, user.id, mailbox_id)
     box.problem = ""
+    live.wake(session, user.id)
     return await _mailbox_out(session, box)
 
 
@@ -108,6 +146,71 @@ async def remove_mailbox(mailbox_id: uuid.UUID, user: CurrentUser, session: Sess
     await outbox.let_go(session, box)
     await session.delete(box)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- each browser's webmail accounts ------------------------------------------------
+
+
+@router.post("/sync", response_model=SyncOut)
+async def sync(body: SyncIn, user: CurrentUser, session: Session) -> SyncOut:
+    """The webmail accounts open in one browser, as its extension read the tabs there.
+
+    The answer: the tests it sends now, and whether an email waits on a mailbox
+    that is ready in it.
+    """
+    now = utc_now()
+    browser = await presence.report(session, user.id, body.browser, body.accounts, now)
+    live.reported(session, user.id, body.browser.key)
+    boxes = (await session.scalars(select(Mailbox).where(Mailbox.user_id == user.id).with_for_update())).all()
+    ready = [box for box in boxes if presence.ready_in(box, browser)]
+    tests = [box for box in ready if presence.take_test(box, body.browser, now)]
+    return SyncOut(
+        tests=[MailboxRef.model_validate(box, from_attributes=True) for box in tests],
+        send=await outbox.waiting(session, [box.id for box in ready if not box.problem]),
+        every_minutes=await presence.every(session, user.id),
+    )
+
+
+@router.websocket("/live")
+async def live_line(socket: WebSocket) -> None:
+    """One browser's live line: told to look the moment a test or an email waits for it.
+
+    The first message says whose and which browser it is: ``{token, browser: {key, label}}``.
+    A WebSocket can't carry the header from a browser, and a token in the URL ends up in logs.
+    """
+    await socket.accept()
+    try:
+        hello = await asyncio.wait_for(socket.receive_json(), timeout=10)
+        browser = BrowserIn.model_validate(hello["browser"])
+        async with SessionLocal() as session:
+            user = await user_for_token(str(hello.get("token", "")), session)
+    except (HTTPException, TimeoutError, ValueError, TypeError, KeyError):
+        await socket.close(code=4401)
+        return
+    except WebSocketDisconnect:
+        return
+    await live.serve(socket, user.id, browser.key)
+
+
+@router.post("/check", status_code=status.HTTP_204_NO_CONTENT)
+async def check(user: CurrentUser) -> Response:
+    """Every browser on the line says now which accounts are open: back once they have."""
+    await live.check(user.id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/schedule", response_model=Schedule)
+async def schedule(user: CurrentUser, session: Session) -> Schedule:
+    """How often the user's browsers check which accounts are open."""
+    return Schedule(every_minutes=await presence.every(session, user.id))
+
+
+@router.put("/schedule", response_model=Schedule)
+async def change_schedule(body: Schedule, user: CurrentUser, session: Session) -> Schedule:
+    """A new schedule: every browser on the line takes it at once."""
+    await presence.set_every(session, user.id, body.every_minutes)
+    live.wake(session, user.id)
+    return body
 
 
 # --- the outbox, as the extension sends it ------------------------------------------
@@ -187,6 +290,7 @@ async def retry(email_id: uuid.UUID, body: RetryIn, user: CurrentUser, session: 
     # Sending again is the user's word that the mailbox is fixed.
     box.problem = ""
     outbox.queue(email, box.id)
+    live.wake(session, user.id)
     return await _shown(session, email)
 
 
@@ -254,6 +358,7 @@ async def send(body: SendIn, user: CurrentUser, session: Session) -> SendOut:
     proposal.mailbox_id = box.id
     # Sending is the user's word that the mailbox is fixed.
     box.problem = ""
+    live.wake(session, user.id)
     await session.flush()
     return SendOut(queued=[await _shown(session, e) for e in queued], skipped=sorted(waiting))
 
@@ -275,11 +380,13 @@ async def _owned_email(session: Session, user_id: uuid.UUID, email_id: uuid.UUID
     return row
 
 
-async def _mailbox_out(session: Session, box: Mailbox) -> MailboxOut:
+async def _mailbox_out(
+    session: Session, box: Mailbox, browsers: presence.Browsers | None = None
+) -> MailboxOut:
     await session.flush()
-    out = MailboxOut.model_validate(box)
-    out.sent_today = await outbox.sent_in_day(session, box)
-    return out
+    if browsers is None:
+        browsers = await presence.browsers(session, box.user_id)
+    return await outbox.mailbox_shown(session, box, browsers)
 
 
 async def _shown(session: Session, email: OutboxEmail) -> SentEmail:

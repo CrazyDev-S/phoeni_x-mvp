@@ -1,16 +1,8 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  Check,
-  ExternalLink,
-  Pencil,
-  RefreshCw,
-  RotateCw,
-  Send,
-  Trash2,
-} from "lucide-react";
-import { useState } from "react";
+import { Check, Pencil, RotateCw, Send, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDelete } from "@/components/confirm-delete";
@@ -21,81 +13,44 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { timeAgo } from "@/lib/freelancing";
 import {
-  type ExtensionState,
-  type MailTab,
-  type MailboxCheck,
-  testMailbox,
-} from "@/lib/extension-bridge";
-import {
   type Mailbox,
+  type MailboxSeen,
   MAIL_KEY,
   type Provider,
-  hasTab,
   mail,
+  testing,
   webmailApp,
   webmailLabel,
-  webmailUrl,
 } from "@/lib/mail";
 import { cn } from "@/lib/utils";
 
 /**
- * The user's email accounts: each registered, connected (its webmail open and
- * signed in, in this browser), and tested, with how it stands right now as the
- * extension reads its tab.
+ * The user's registered email accounts: each connected (its webmail open and
+ * signed in, in a browser with the PhoeniX extension) and tested, with how it
+ * stands right now in whichever browser has it.
  */
-export function Mailboxes({
-  mailboxes,
-  extension,
-  checks,
-  checking,
-  onCheck,
-  adding,
-  onAdding,
-}: {
-  mailboxes: Mailbox[];
-  extension: ExtensionState | undefined;
-  /** By mailbox id; null when the extension can't say, undefined while it is asked. */
-  checks: Record<string, MailboxCheck> | null | undefined;
-  checking: boolean;
-  onCheck: () => void;
-  adding: boolean;
-  onAdding: (adding: boolean) => void;
-}) {
-  const [editing, setEditing] = useState<Mailbox | null>(null);
-  const editor = adding || editing !== null;
+export function Mailboxes({ mailboxes }: { mailboxes: Mailbox[] }) {
+  const [editing, setEditing] = useState<string | null>(null);
 
   return (
     <Panel>
-      <PanelHead title="Accounts" count={mailboxes.length || undefined} />
-      {mailboxes.length > 0 && (
+      <PanelHead title="Registered" count={mailboxes.length || undefined} />
+      {mailboxes.length === 0 ? (
+        <p className="text-muted-foreground px-3 py-3 text-xs">
+          No account is registered yet. Register one of those open in your
+          browsers, and PhoeniX sends from it in its own tab.
+        </p>
+      ) : (
         <ul className="divide-y">
           {mailboxes.map((m) => (
             <MailboxRow
               key={m.id}
               mailbox={m}
-              extension={extension}
-              check={checks?.[m.id]}
-              checking={checking}
-              onCheck={onCheck}
-              onEdit={() => {
-                onAdding(false);
-                setEditing(m);
-              }}
+              editing={editing === m.id}
+              onEdit={(on) => setEditing(on ? m.id : null)}
             />
           ))}
         </ul>
-      )}
-      {editor && (
-        <div className={cn("p-3", mailboxes.length > 0 && "border-t")}>
-          <MailboxEditor
-            key={editing?.id ?? "new"}
-            editing={editing}
-            onDone={() => {
-              setEditing(null);
-              onAdding(false);
-            }}
-          />
-        </div>
       )}
     </Panel>
   );
@@ -116,258 +71,246 @@ export function WebmailMark({ provider }: { provider: Provider }) {
   );
 }
 
-/** Whether the mailbox can send right now: its tab is open in this browser, or it waits for one. */
-export function TabNote({
+export const SEEN: Record<MailboxSeen["state"], [Tone, string]> = {
+  ready: ["ok", "Ready"],
+  asleep: ["neutral", "Resting"],
+  "no-tab": ["neutral", "Not open"],
+  offline: ["neutral", "No browser"],
+  "signed-out": ["warn", "Signed out"],
+  changed: ["warn", "Can't read the page"],
+};
+
+/** How the account stands right now, as the browser that has it best reports. */
+export function standing(mailbox: Mailbox): {
+  tone: Tone;
+  label: string;
+  detail: string;
+} {
+  if (!mailbox.seen)
+    return {
+      tone: "neutral",
+      label: "Not checked yet",
+      detail: `No browser with the PhoeniX extension has said what it has open yet. Open ${webmailApp(mailbox.provider)} as ${mailbox.email} in one.`,
+    };
+  const [tone, label] = SEEN[mailbox.seen.state];
+  return { tone, label, detail: mailbox.seen.detail };
+}
+
+export const ago = (iso: string) =>
+  Date.now() - Date.parse(iso) < 60_000 ? "just now" : timeAgo(iso);
+
+/** Whether the account can send right now, and from which browser; else what it waits for. */
+export function SenderNote({
   mailbox,
-  tabs,
   className,
 }: {
   mailbox: Mailbox;
-  tabs: MailTab[] | null;
   className?: string;
 }) {
-  if (!tabs) return null;
-  const app = webmailApp(mailbox.provider);
-  return hasTab(mailbox, tabs) ? (
+  const look = standing(mailbox);
+  return look.tone === "ok" ? (
     <span
       className={cn("text-success inline-flex items-center gap-1", className)}
     >
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
-      {app} open here
+      Ready in {mailbox.seen!.where}
     </span>
   ) : (
     <span
-      className={cn("text-warning inline-flex items-center gap-1", className)}
-      title={`Emails are written and sent in your own ${app} tab. They wait until one is open.`}
+      className={cn(
+        "text-warning inline-flex min-w-0 items-center gap-1",
+        className,
+      )}
+      title={look.detail}
     >
       <span
-        className="size-1.5 rounded-full border border-current"
+        className="size-1.5 shrink-0 rounded-full border border-current"
         aria-hidden
       />
-      Open {app}
-      {mailbox.provider === "gmail" ? ` as ${mailbox.email}` : ""} to send
+      <span className="truncate">Emails wait: {look.detail || look.label}</span>
     </span>
   );
 }
 
-interface Look {
-  tone: Tone;
-  label: string;
-  detail: string;
-}
-
-/** How the account stands: held by a failed send, else what the extension read in its tab. */
-function lookOf(
-  mailbox: Mailbox,
-  extension: ExtensionState | undefined,
-  check: MailboxCheck | undefined,
-): Look {
-  if (mailbox.problem)
-    return { tone: "warn", label: "Held", detail: mailbox.problem };
-  if (extension === "absent")
-    return {
-      tone: "neutral",
-      label: "Not checked",
-      detail: "The PhoeniX extension isn't running in this browser.",
-    };
-  if (extension === "signed-out")
-    return {
-      tone: "neutral",
-      label: "Not checked",
-      detail: "Sign in to the PhoeniX extension to check it.",
-    };
-  if (!check) return { tone: "neutral", label: "Checking", detail: "" };
-  const label: Record<MailboxCheck["state"], [Tone, string]> = {
-    ready: ["ok", "Ready"],
-    "no-tab": ["neutral", "Not open"],
-    asleep: ["neutral", "Resting"],
-    "other-account": ["warn", "Other account"],
-    "signed-out": ["warn", "Signed out"],
-    changed: ["warn", "Can't read the page"],
-  };
-  const [tone, text] = label[check.state];
-  return { tone, label: text, detail: check.detail };
-}
-
 function MailboxRow({
   mailbox,
-  extension,
-  check,
-  checking,
-  onCheck,
+  editing,
   onEdit,
 }: {
   mailbox: Mailbox;
-  extension: ExtensionState | undefined;
-  check: MailboxCheck | undefined;
-  checking: boolean;
-  onCheck: () => void;
-  onEdit: () => void;
+  editing: boolean;
+  onEdit: (on: boolean) => void;
 }) {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: MAIL_KEY });
-  const app = webmailApp(mailbox.provider);
-  const ready = extension === "ready";
+  const put = (box: Mailbox) =>
+    client.setQueryData<Mailbox[]>(MAIL_KEY, (list) =>
+      list?.map((m) => (m.id === box.id ? box : m)),
+    );
   const test = useMutation({
-    mutationFn: () => testMailbox(mailbox),
-    onSuccess: (outcome) => {
-      void refresh();
-      onCheck();
-      if (outcome.kind === "absent")
-        toast.error("The PhoeniX extension isn't running in your browser.");
-      else if (outcome.kind === "failed")
-        toast.error("The extension didn't finish the test.");
-      else if (outcome.result.sent)
-        toast.success(`Test email sent to ${mailbox.email}`, {
-          description: "Look for it in its inbox: it went from its own tab.",
-        });
-      else toast.error(outcome.result.problem);
-    },
+    mutationFn: () => mail.testMailbox(mailbox.id),
+    onSuccess: put,
+    onError: (error) => toast.error((error as Error).message),
   });
   const resume = useMutation({
     mutationFn: () => mail.resumeMailbox(mailbox.id),
-    onSuccess: () => {
-      void refresh();
-      onCheck();
-    },
+    onSuccess: () => void refresh(),
   });
-  const look = lookOf(mailbox, extension, check);
-  const connected = check?.state === "ready";
+
+  // The test goes from another browser, maybe: its outcome shows when it comes back.
+  const pending = testing(mailbox);
+  const was = useRef(pending);
+  useEffect(() => {
+    const done = mailbox.test?.state === "done" ? mailbox.test : null;
+    if (was.current && done) {
+      if (done.sent)
+        toast.success(`Test email sent to ${mailbox.email}`, {
+          description: `It went from ${done.where}. Look for it in its inbox.`,
+        });
+      else toast.error(done.problem || "The test email didn't go.");
+    }
+    was.current = pending;
+  }, [pending, mailbox.test, mailbox.email]);
+
+  const look = standing(mailbox);
+  const ready = look.tone === "ok";
   const tested = Boolean(mailbox.verified_at);
 
   return (
-    <li className="flex items-start gap-3 px-3 py-2.5">
-      <WebmailMark provider={mailbox.provider} />
-      <div className="min-w-0 flex-1 space-y-1">
-        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
-          {mailbox.name ? (
-            <span className="font-semibold">{mailbox.name}</span>
-          ) : (
-            <button
-              type="button"
-              onClick={onEdit}
-              className="text-warning font-semibold underline-offset-2 hover:underline"
-              title="Emails from this account are signed with the sender's name"
-            >
-              Add the sender&apos;s name
-            </button>
-          )}
-          <span className="text-muted-foreground truncate">
-            {mailbox.email}
-          </span>
-          <StatusBadge tone={look.tone}>
-            {look.label === "Checking" && checking && (
-              <Spinner className="size-3" />
+    <li className={cn("px-3 py-2.5", editing && "bg-muted/40")}>
+      <div className="flex items-start gap-3">
+        <WebmailMark provider={mailbox.provider} />
+        <div className="min-w-0 flex-1 space-y-1">
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px]">
+            {mailbox.name ? (
+              <span className="font-semibold">{mailbox.name}</span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onEdit(true)}
+                className="text-warning font-semibold underline-offset-2 hover:underline"
+                title="Emails from this account are signed with the sender's name"
+              >
+                Add the sender&apos;s name
+              </button>
             )}
-            {look.label}
-          </StatusBadge>
-        </p>
-        <Steps
-          steps={[
-            ["Registered", true],
-            [`${app} open here`, connected],
-            [
-              tested
-                ? `Tested ${timeAgo(mailbox.verified_at)}`
-                : "Test email sent",
-              tested,
-            ],
-          ]}
-        />
-        {look.detail && look.label !== "Ready" && (
-          <p
-            className={cn(
-              "text-xs",
-              look.tone === "warn" ? "text-warning" : "text-muted-foreground",
-            )}
-          >
-            {look.detail}
+            <span className="text-muted-foreground truncate">
+              {mailbox.email}
+            </span>
+            <StatusBadge tone={look.tone}>{look.label}</StatusBadge>
+            {mailbox.problem && <StatusBadge tone="warn">Held</StatusBadge>}
           </p>
-        )}
-        <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
-          <span>{webmailLabel(mailbox.provider)}</span>
-          <span className="tabular-nums">
-            {mailbox.sent_today}/{mailbox.daily_limit} sent in 24h
-          </span>
-          {mailbox.last_sent_at && (
-            <span>Last sent {timeAgo(mailbox.last_sent_at)}</span>
+          <Steps
+            steps={[
+              ["Registered", true],
+              [
+                ready ? `Connected in ${mailbox.seen!.where}` : "Connected",
+                ready,
+              ],
+              [
+                tested
+                  ? `Tested ${timeAgo(mailbox.verified_at)}`
+                  : "Test email sent",
+                tested,
+              ],
+            ]}
+          />
+          {pending && (
+            <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+              <Spinner className="size-3" />
+              {mailbox.test!.state === "asked"
+                ? `Test waiting for ${mailbox.test!.where}…`
+                : `Sending the test in ${mailbox.test!.where}…`}
+            </p>
           )}
-        </p>
-      </div>
+          {!ready && look.detail && (
+            <p
+              className={cn(
+                "text-xs",
+                look.tone === "warn" ? "text-warning" : "text-muted-foreground",
+              )}
+            >
+              {look.detail}
+            </p>
+          )}
+          {mailbox.problem && (
+            <p className="text-warning text-xs">
+              Held: {mailbox.problem} Its emails wait: test it once that&apos;s
+              fixed, or press Try again.
+            </p>
+          )}
+          <p className="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
+            <span>{webmailLabel(mailbox.provider)}</span>
+            <span className="tabular-nums">
+              {mailbox.sent_today}/{mailbox.daily_limit} sent in 24h
+            </span>
+            {mailbox.last_sent_at && (
+              <span>Last sent {timeAgo(mailbox.last_sent_at)}</span>
+            )}
+            {mailbox.seen && (
+              <span>
+                Checked {ago(mailbox.seen.at)}
+                {mailbox.seen.where && ` in ${mailbox.seen.where}`}
+              </span>
+            )}
+          </p>
+        </div>
 
-      <div className="flex shrink-0 items-center gap-1">
-        {mailbox.problem ? (
-          <Button
-            size="xs"
-            variant="outline"
-            disabled={resume.isPending}
-            onClick={() => resume.mutate()}
-            title="Fixed it (signed in again, say): its emails go again"
-          >
-            <RotateCw />
-            Try again
-          </Button>
-        ) : (
-          ready &&
-          !connected &&
-          check && (
+        <div className="flex shrink-0 items-center gap-1">
+          {mailbox.problem && (
             <Button
-              asChild
               size="xs"
               variant="outline"
-              title={`Open ${app} as ${mailbox.email} in a tab of this browser: emails are written and sent there`}
+              disabled={resume.isPending}
+              onClick={() => resume.mutate()}
+              title="Fixed it (signed in again, say): its emails go again"
             >
-              <a href={webmailUrl(mailbox)} target="_blank" rel="noreferrer">
-                <ExternalLink />
-                Open {app}
-              </a>
+              <RotateCw />
+              Try again
             </Button>
-          )
-        )}
-        {ready && (
-          <>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={checking}
-              onClick={onCheck}
-              title="Check it again: its tab open, signed in as this account, able to write"
-            >
-              <RefreshCw className={checking ? "animate-spin" : undefined} />
-              Check
-            </Button>
-            <Button
-              size="xs"
-              variant="ghost"
-              disabled={test.isPending}
-              onClick={() => test.mutate()}
-              title="Send this account a test email, written and sent in its own tab"
-            >
-              {test.isPending ? <Spinner /> : <Send />}
-              {test.isPending ? "Sending…" : "Test"}
-            </Button>
-          </>
-        )}
-        <Button size="xs" variant="ghost" onClick={onEdit} aria-label="Edit">
-          <Pencil />
-        </Button>
-        <ConfirmDelete
-          label={mailbox.email}
-          description="Emails still waiting to go from it are marked failed, to send again from another account. What it sent stays on its proposals and lists."
-          onDelete={() => mail.removeMailbox(mailbox.id)}
-          onDeleted={() => void refresh()}
-          trigger={
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-label="Remove"
-              className="hover:text-destructive"
-            >
-              <Trash2 />
-            </Button>
-          }
-        />
+          )}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={test.isPending || pending}
+            onClick={() => test.mutate()}
+            title="Send this account a test email, written and sent in its own tab, in the browser that has it open"
+          >
+            {test.isPending || pending ? <Spinner /> : <Send />}
+            {test.isPending || pending ? "Testing…" : "Test"}
+          </Button>
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() => onEdit(!editing)}
+            aria-label="Edit"
+            aria-pressed={editing}
+          >
+            <Pencil />
+          </Button>
+          <ConfirmDelete
+            label={mailbox.email}
+            description="Emails still waiting to go from it are marked failed, to send again from another account. What it sent stays on its proposals and lists."
+            onDelete={() => mail.removeMailbox(mailbox.id)}
+            onDeleted={() => void refresh()}
+            trigger={
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label="Remove"
+                className="hover:text-destructive"
+              >
+                <Trash2 />
+              </Button>
+            }
+          />
+        </div>
       </div>
+      {editing && (
+        <div className="mt-2.5 pl-10">
+          <MailboxEditor target={{ mailbox }} onDone={() => onEdit(false)} />
+        </div>
+      )}
     </li>
   );
 }
@@ -377,7 +320,7 @@ function Steps({ steps }: { steps: [string, boolean][] }) {
   return (
     <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs">
       {steps.map(([label, done], i) => (
-        <li key={label} className="flex items-center gap-1.5">
+        <li key={i} className="flex items-center gap-1.5">
           {i > 0 && <span className="bg-border h-px w-3" aria-hidden />}
           <span
             className={cn(

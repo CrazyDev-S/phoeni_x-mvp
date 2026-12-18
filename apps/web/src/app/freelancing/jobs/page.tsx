@@ -50,9 +50,11 @@ type Tab = "all" | "focused";
 
 // The shared list grows while people browse Upwork; this is how often it is re-read.
 const REFRESH_MS = 60_000;
-// The filter and the page survive opening a posting and coming back. Session only.
+// The filter survives leaving Jobs and coming back. Session only.
+// The page does not: the list is newest first and grows all day, so a kept page
+// number shows other jobs by the time it is restored, and hides the newest ones.
+// Jobs always opens on page 1, in the browser and the desktop app alike.
 const FILTER_KEY = "phoenix.jobs.filter";
-const PAGE_KEY = "phoenix.jobs.page";
 // How many rows a page holds is a lasting preference.
 const PAGE_SIZE_KEY = "phoenix.jobs.page-size";
 
@@ -108,15 +110,12 @@ function Jobs() {
 
   useEffect(() => {
     setFilterState(read(session, FILTER_KEY, (raw) => ({ ...EMPTY_FILTER, ...(JSON.parse(raw) as Partial<JobFilter>) }), EMPTY_FILTER));
-    setPage(read(session, PAGE_KEY, (raw) => Math.max(1, Number(raw) || 1), 1));
     setPageSize(read(local, PAGE_SIZE_KEY, (raw) => (PAGE_SIZES as readonly number[]).includes(Number(raw)) ? Number(raw) : 50, 50));
     setRestored(true);
   }, []);
   useEffect(() => {
-    if (!restored) return;
-    write(session, FILTER_KEY, filter);
-    write(session, PAGE_KEY, String(page));
-  }, [filter, page, restored]);
+    if (restored) write(session, FILTER_KEY, filter);
+  }, [filter, restored]);
 
   // A new filter is a new list: it starts on its first page.
   const setFilter = (next: JobFilter) => {
@@ -128,17 +127,26 @@ function Jobs() {
   const asked = useDebounced(filter, 250);
   const body = toFilterBody(asked);
 
+  // Page 1 is the live list. The pages past it show the list as page 1 last read
+  // it, so postings captured meanwhile don't push rows from page to page.
+  const [asOf, setAsOf] = useState<string | null>(null);
+  const anchor = page > 1 ? asOf : null;
+
   const list = useQuery({
-    queryKey: ["freelancing", "jobs", "list", body, page, pageSize],
+    queryKey: ["freelancing", "jobs", "list", body, page, pageSize, anchor],
     queryFn: () =>
       request<JobPage>("/api/v1/freelancing/jobs/search", {
         method: "POST",
-        body: JSON.stringify({ ...body, limit: pageSize, offset: (page - 1) * pageSize }),
+        body: JSON.stringify({ ...body, limit: pageSize, offset: (page - 1) * pageSize, captured_before: anchor ?? undefined }),
       }),
     placeholderData: keepPreviousData,
     refetchInterval: REFRESH_MS,
     enabled: restored && tab === "all",
   });
+  const firstPageAsOf = list.data?.offset === 0 && !list.isPlaceholderData ? list.data.as_of : null;
+  useEffect(() => {
+    if (firstPageAsOf) setAsOf(firstPageAsOf);
+  }, [firstPageAsOf]);
   const focused = useQuery({
     queryKey: ["freelancing", "jobs", "focused", focusedPage, pageSize],
     queryFn: () =>

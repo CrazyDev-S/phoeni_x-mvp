@@ -145,6 +145,19 @@ the old `/freelancing/jobs/{id}` redirects there). Opening reads it
 pages, U flips read, Esc closes. `POST /jobs/read-all` reads everything a
 `JobFilter` matches, on every page.
 
+The panel is where a posting is answered, start to end
+(`components/freelancing/job-writer.tsx`, under the brief): **Proposal** and
+**Email** switch the form, each keeping its own row. The first draft takes
+Write as, an email's From and an optional lead; then the letter, an email's
+subject and the screening answers are edited in place, revised by instruction
+or saved by hand (**Save edits**; edits left unsaved are saved when the
+posting or form changes). A cover letter goes by **Copy & apply on Upwork**
+(the letter copied as plain text, Upwork's form opened beside the list) then
+**Mark submitted**; an email by the **Send** panel below it (`EmailSend`),
+or **Mark sent** when it went by hand. **Draft proposal** / **Draft email**
+at the top scroll to it. The proposal page stays for every version and
+Compare.
+
 **Refresh** goes one step further: every Upwork search or feed open in the
 user's browser is refreshed at once, the extension waits (30 s at most) for
 what each reloaded page brings in, then the list is read again and a toast
@@ -223,7 +236,7 @@ search runs, the card beats every 4 s alongside its watch loop, never instead
 of it.
 
 Links can be ticked for the next draft, in the portal and on the card. The
-portal's draft buttons show how many, and the draft dialog lists them. Picks
+portal's draft buttons show how many, and the writer under them cites them. Picks
 on the card are kept in the extension's storage per posting
 (`lib/portfolio.ts`), so the writer in the row below sees them as they change
 and says "Uses N portfolio links" above its button, with **Clear**. Picks keep
@@ -485,11 +498,11 @@ connects estimate and `engine_version`.
 A proposal row has a `kind`: `proposal` (the cover letter for Upwork's form)
 or `email` (an email to the client, with a `subject`). It is fixed when the
 row is made, and every version of the row is written in that form, so a
-posting can carry both. The portal's draft dialog, the job panel's **Draft
-proposal** / **Draft email** buttons and the extension's watch card all
-offer the switch; `GET /proposals?kind=` lists one form. An email is sent
-from its card or its page, from one of the user's email accounts, whose name
-signs it (`mailbox_id`; `docs/email.md`).
+posting can carry both. The Proposals page's draft dialog, the job panel's
+writer and the extension's watch card all offer the switch;
+`GET /proposals?kind=` lists one form. An email is sent from its card, the job
+panel or its page, from one of the user's email accounts, whose name signs it
+(`mailbox_id`; `docs/email.md`).
 
 In the extension the writer lives on the **client watch card** on Upwork
 (`upwork-watch.content/Writer.tsx`), as the row under the related portfolio,

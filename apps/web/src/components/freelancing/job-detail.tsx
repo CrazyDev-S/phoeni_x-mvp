@@ -1,22 +1,13 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { BadgeCheck, FileSignature } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { BadgeCheck } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { EmptyState } from "@/components/empty-state";
 import { ClientActive, watcherNames } from "@/components/freelancing/client-watch";
 import { JobMetaChips } from "@/components/freelancing/job-list";
 import { Panel, PanelHead } from "@/components/panel";
-import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
-import { request } from "@/lib/api";
-import { describeEngine, PROPOSAL_STATUS_LABEL, timeAgo, type JobDetail, type Proposal } from "@/lib/freelancing";
-import { proposalPath } from "@/lib/routes";
+import { timeAgo, type JobDetail } from "@/lib/freelancing";
 import { cn } from "@/lib/utils";
 
 function money(value: number | null | undefined): string {
@@ -24,17 +15,19 @@ function money(value: number | null | undefined): string {
 }
 
 /**
- * Everything about one posting below its title: the brief, the questions, this
- * user's proposals, and the client and activity facts. Two columns once the
- * container is wide enough, one before.
+ * Everything about one posting below its title: the brief, the questions, the
+ * `writer` for this user's proposal and email, and the client and activity
+ * facts. Two columns once the container is wide enough, one before. `send`
+ * (an email's From, To and Send) rides the side column below the facts and
+ * stays in view while the writing scrolls; in one column it follows the writer.
  */
-export function JobDetailBody({ job, onDraft }: { job: JobDetail; onDraft: () => void }) {
+export function JobDetailBody({ job, writer, send }: { job: JobDetail; writer: ReactNode; send?: ReactNode }) {
   const preferred = job.preferred_freelancer_location ?? [];
   const questions = job.screening_questions ?? [];
   return (
     <div className="@container">
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 @2xl:grid-cols-[minmax(0,1fr)_15rem] @2xl:items-start">
-        <div className="min-w-0 space-y-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 @2xl:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="min-w-0 space-y-3 @2xl:self-start">
           <Panel className="space-y-3 p-4">
             <JobMetaChips job={job} />
             {preferred.length > 0 && (
@@ -73,61 +66,20 @@ export function JobDetailBody({ job, onDraft }: { job: JobDetail; onDraft: () =>
             </Panel>
           )}
 
-          <JobProposals jobId={job.id} onDraft={onDraft} />
+          {writer}
         </div>
 
-        <aside className="min-w-0">
+        {/* As tall as the writing beside it, so Send has the length to stick along. */}
+        <aside className="flex min-w-0 flex-col gap-3">
+          {send && (
+            <div className="animate-in fade-in-0 slide-in-from-right-2 duration-200 @2xl:sticky @2xl:top-3 @2xl:order-last">
+              {send}
+            </div>
+          )}
           <JobFacts job={job} />
         </aside>
       </div>
     </div>
-  );
-}
-
-function JobProposals({ jobId, onDraft }: { jobId: string; onDraft: () => void }) {
-  const router = useRouter();
-  const proposals = useQuery({
-    queryKey: ["freelancing", "proposals", "job", jobId],
-    queryFn: () => request<{ items: Proposal[] }>(`/api/v1/freelancing/proposals?job_id=${jobId}`),
-  });
-  const items = proposals.data?.items ?? [];
-  return (
-    <Panel>
-      <PanelHead title="Your proposals for this posting" count={items.length}>
-        <Button size="xs" variant="outline" onClick={onDraft}>
-          <FileSignature />
-          New draft
-        </Button>
-      </PanelHead>
-      {!items.length ? (
-        <EmptyState title={proposals.isLoading ? "Loading…" : "No proposal yet."} />
-      ) : (
-        <Table>
-          <TableBody>
-            {items.map((p) => (
-              <TableRow key={p.id} className="cursor-pointer" onClick={() => router.push(proposalPath(p.id))}>
-                <TableCell className="w-full max-w-0">
-                  <Link
-                    href={proposalPath(p.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    className="block truncate font-medium hover:underline"
-                  >
-                    {describeEngine(p.engine_version, p.kind)}
-                  </Link>
-                </TableCell>
-                <TableCell className="text-muted-foreground text-xs">
-                  {p.bid_amount != null ? `${money(p.bid_amount)}${p.bid_type === "hourly" ? "/hr" : ""}` : "-"}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge tone={PROPOSAL_STATUS_LABEL[p.status].tone}>{PROPOSAL_STATUS_LABEL[p.status].label}</StatusBadge>
-                </TableCell>
-                <TableCell className="text-muted-foreground text-xs">{timeAgo(p.updated_at)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-    </Panel>
   );
 }
 

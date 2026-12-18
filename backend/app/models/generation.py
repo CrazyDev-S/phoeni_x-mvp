@@ -142,6 +142,10 @@ class LLMCall(PrimaryKey, Base):
     cache_write_1h_tokens: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0"
     )
+    # Billed per search on top of the tokens; cost_usd_micros includes them.
+    web_search_requests: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
 
     stop_reason: Mapped[str | None] = mapped_column(Text)
     http_status: Mapped[int | None] = mapped_column(Integer)

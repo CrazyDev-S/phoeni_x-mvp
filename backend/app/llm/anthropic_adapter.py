@@ -121,7 +121,7 @@ class AnthropicAdapter:
         kwargs = self._kwargs(req)
         started = time.perf_counter()
         client = self._client.with_options(timeout=req.timeout_s)
-        totals = Usage()
+        totals, cost = Usage(), 0
 
         # A server tool that hits its own iteration limit returns
         # stop_reason="pause_turn" with the work so far. Resuming means sending
@@ -137,7 +137,9 @@ class AnthropicAdapter:
             except anthropic.APIError as exc:
                 raise _translate(exc) from exc
 
-            _accumulate(totals, message)
+            # Each leg is a request of its own, priced by its own prompt.
+            leg = _usage(message)
+            totals, cost = totals + leg, cost + cost_micros(self.spec, leg.as_dict())
             if message.stop_reason != "pause_turn":
                 break
             kwargs["messages"] = [
@@ -147,15 +149,14 @@ class AnthropicAdapter:
 
         response = self._to_response(message, int((time.perf_counter() - started) * 1000))
         # Report what the whole turn cost, not just its final leg.
-        response.usage = totals
-        response.cost_usd_micros = cost_micros(self.spec, totals.as_dict())
+        response.usage, response.cost_usd_micros = totals, cost
         return response
 
     async def stream(self, req: LLMRequest) -> AsyncIterator[LLMEvent]:
         kwargs = self._kwargs(req)
         started = time.perf_counter()
         client = self._client.with_options(timeout=req.timeout_s)
-        totals = Usage()
+        totals, cost = Usage(), 0
 
         # Resumed after a pause exactly as complete() is: the worker streams
         # every turn, so without this a search that hit its iteration limit
@@ -177,7 +178,8 @@ class AnthropicAdapter:
             except anthropic.APIError as exc:
                 raise _translate(exc) from exc
 
-            _accumulate(totals, message)
+            leg = _usage(message)
+            totals, cost = totals + leg, cost + cost_micros(self.spec, leg.as_dict())
             if message.stop_reason != "pause_turn":
                 break
             kwargs["messages"] = [
@@ -186,8 +188,7 @@ class AnthropicAdapter:
             ]
 
         response = self._to_response(message, int((time.perf_counter() - started) * 1000))
-        response.usage = totals
-        response.cost_usd_micros = cost_micros(self.spec, totals.as_dict())
+        response.usage, response.cost_usd_micros = totals, cost
         yield LLMEvent("usage", response.usage.as_dict() | {"cost_usd_micros": response.cost_usd_micros})
         yield LLMEvent("done", {"text": response.text, "stop_reason": response.stop_reason})
 
@@ -205,18 +206,7 @@ class AnthropicAdapter:
             if b.type == "tool_use"
         ]
 
-        u = message.usage
-        creation = getattr(u, "cache_creation", None)
-        usage = Usage(
-            input_tokens=getattr(u, "input_tokens", 0) or 0,
-            output_tokens=getattr(u, "output_tokens", 0) or 0,
-            cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
-            cache_write_5m_tokens=getattr(creation, "ephemeral_5m_input_tokens", 0) or 0,
-            cache_write_1h_tokens=getattr(creation, "ephemeral_1h_input_tokens", 0) or 0,
-        )
-        if not (usage.cache_write_5m_tokens or usage.cache_write_1h_tokens):
-            usage.cache_write_5m_tokens = getattr(u, "cache_creation_input_tokens", 0) or 0
-
+        usage = _usage(message)
         parsed = None
         if text:
             try:
@@ -260,18 +250,22 @@ class AnthropicAdapter:
         return True, "ok"
 
 
-def _accumulate(totals: Usage, message: Any) -> None:
+def _usage(message: Any) -> Usage:
+    """One request's usage, its web searches included: they are billed on their own."""
     usage = message.usage
     creation = getattr(usage, "cache_creation", None)
-    totals.input_tokens += getattr(usage, "input_tokens", 0) or 0
-    totals.output_tokens += getattr(usage, "output_tokens", 0) or 0
-    totals.cache_read_tokens += getattr(usage, "cache_read_input_tokens", 0) or 0
     written_5m = getattr(creation, "ephemeral_5m_input_tokens", 0) or 0
     written_1h = getattr(creation, "ephemeral_1h_input_tokens", 0) or 0
     if not (written_5m or written_1h):
         written_5m = getattr(usage, "cache_creation_input_tokens", 0) or 0
-    totals.cache_write_5m_tokens += written_5m
-    totals.cache_write_1h_tokens += written_1h
+    return Usage(
+        input_tokens=getattr(usage, "input_tokens", 0) or 0,
+        output_tokens=getattr(usage, "output_tokens", 0) or 0,
+        cache_read_tokens=getattr(usage, "cache_read_input_tokens", 0) or 0,
+        cache_write_5m_tokens=written_5m,
+        cache_write_1h_tokens=written_1h,
+        web_search_requests=getattr(getattr(usage, "server_tool_use", None), "web_search_requests", 0) or 0,
+    )
 
 
 def _translate(exc: anthropic.APIError) -> LLMError:

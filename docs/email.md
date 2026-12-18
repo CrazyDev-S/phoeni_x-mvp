@@ -12,31 +12,48 @@ own Gmail or Outlook tab, the way they would by hand.
 
 ## Email accounts
 
-Each account is one row, with three steps to set it up:
+Accounts are found, not typed in. Each browser's extension reads every Gmail and
+Outlook tab open in it (`readInPage`: the address, the person's name, whether it
+can write; it clicks nothing) and posts `{browser, accounts}` to `/email/sync`.
+One `mail_browsers` row per browser keeps its last word
+(`shared/mail/presence.py`).
 
-1. **Registered**: the sender's name, the address, which webmail (Gmail / Google
-   Workspace, Outlook.com, Outlook for work or school) and its daily limit. The
-   sender's name signs every email that goes from it; a row without one says so.
-2. **Connected**: its webmail is open in this browser, signed in as it. **Open
-   Gmail** opens it (Gmail as that account, `?authuser=`).
-3. **Tested**: **Test** has the extension send the account a test email, with a
-   file attached, from its own tab.
+- **Open in your browsers** lists the accounts open and not registered
+  (`/available`), each with **Register** (the sender's name filled from the
+  account). An Outlook tab that doesn't show its address asks for it.
+- **Registered** accounts show how they stand in whichever browser has them
+  (`presence.standing`): Ready, Resting, Signed out, Can't read the page, Not
+  open, or Offline (no browser has reported lately). **Held** is a send that
+  failed in a way that needs the user; its emails wait, and **Try again** lifts it.
+- **Test** has the browser that has the account ready send it a test email, with
+  a file attached, from its own tab, within seconds. It is refused at once, with
+  why, when no browser online has it ready.
+- **Scheduled check** (1, 10 or 30 minutes, or none; 10 by default) is how often
+  each browser reports on its own. It also reports when it starts, when a webmail
+  tab loads, and when the server asks. A browser that misses two checks counts
+  for nothing.
+- **Check now** has every browser online report at once (`POST /check`), and
+  comes back once they have.
 
-Beside it, how it stands right now (`mail:check`, every 30 seconds, on focus and
-on **Check** / **Check all**). The extension finds the account's tab and reads the
-page; it clicks nothing (`probeInPage`):
+## The live line (`shared/mail/live.py`, `extension/src/lib/mail-line.ts`)
 
-- **Ready**: open as this account, with its Compose button there.
-- **Not open**: no tab for it in this browser.
-- **Other account**: Gmail is open, signed in as someone else.
-- **Signed out**: the tab shows a sign-in page.
-- **Can't read the page**: no Compose button where one should be.
-- **Resting**: the browser put the tab to sleep; showing it once lets it be read.
-- **Held**: a send failed in a way that needs the user (signed out, say). Its
-  emails wait; **Try again** lifts the hold.
+Every browser with the extension signed in holds one WebSocket to the server
+(`/email/live`, the first message is `{token, browser}`). Anything that puts work
+in a browser's way wakes the user's browsers the moment it is committed
+(`live.wake`, run after the commit, never before): a test asked for, emails
+queued (Upwork `/send`, Outreach, a retry), a held mailbox let go, a new
+schedule, **Check now**. Each browser then syncs, and the one that has the
+mailbox ready takes the test or claims the email. That's whichever browser or
+device the portal was used in, the desktop app included. A wake reaches the
+browser in milliseconds.
 
-Without the extension in the browser, or signed out of it, an account can't be
-checked or tested, and the page says so.
+The extension says `awake` every 20 seconds, which keeps its worker running, as
+Chrome intends for a WebSocket. A dropped line opens again 3 seconds later, or at
+the worker's next alarm (every 30 seconds), and syncs once open, in case a word
+was missed. A token the server refuses (4401) waits for new settings. One
+process holds the lines, as it holds the auto apply live views.
+
+A test no browser takes within 30 seconds ends with why (`presence.settle`).
 
 ## Sending an Upwork email
 
@@ -99,8 +116,11 @@ In both:
   browser: Gmail's tab title names its account, so a Gmail tab signed in to another
   account is never used. Outlook's page doesn't say, so any Outlook tab serves. A tab
   the browser put to sleep to save memory is reloaded in place.
-- In the tab, `sendInPage` does what a person does, with a person's pause between
-  steps. It presses Compose (Gmail's `[gh=cm]`, or Gmail's own `?compose=new`
+- In the tab, `sendInPage` does what a person does. Each step waits only for what
+  the page shows it needs (the message open, the address taken, the file
+  uploaded, Send enabled), never for a set time, so an email is written and sent
+  in a few seconds. The pace between emails is the outbox's 45 seconds. It
+  presses Compose (Gmail's `[gh=cm]`, or Gmail's own `?compose=new`
   route) or New mail. It types the address in To and moves to the subject, which
   makes the address a recipient. Then it types the subject and the words above any
   signature, attaches the file (the message's own file box, else dropped on it, and
@@ -111,10 +131,9 @@ In both:
 - Waits go through the background (`mail:sleep`), not the page's timers. Chrome
   lets a timer in a tab out of sight fire only once a minute, and the webmail tab
   usually is out of sight.
-- It wakes on a 5-minute alarm, when the next email is due, when a webmail tab
-  finishes loading, and when the portal or the card asks (`mail:send`). The
-  portal also asks `mail:hello` (is it here, which webmail tabs are open),
-  `mail:test` and `mail:check`.
+- It sends when the live line says to look, when the next email is due (an
+  alarm set from the outbox's `wait_seconds`), and when a webmail tab finishes
+  loading.
 - Every step checks what it did and says which one failed. A failure not about the
   recipient holds the mailbox, and the email waits for the user to fix it.
 

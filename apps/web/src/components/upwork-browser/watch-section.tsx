@@ -35,6 +35,8 @@ export function WatchSection({ posting, watch }: { posting: string; watch: Watch
       </div>
     );
   }
+  // The job side says it for the whole posting; there is no client to watch.
+  if (watch.kind === "not_it") return null;
   if (watch.kind === "error") {
     return <p className="text-muted-foreground border-b px-3 py-2.5 text-xs">{watch.error} Trying again shortly.</p>;
   }

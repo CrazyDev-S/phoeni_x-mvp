@@ -95,10 +95,19 @@ class CapturedRef(BaseModel):
     created: bool
 
 
+class NotITRef(BaseModel):
+    """A captured posting kept out of the shared list: it is not an IT role."""
+
+    upwork_id: str
+    # The Upwork category it is listed under, or belongs in.
+    category: str | None
+
+
 class CaptureOut(BaseModel):
     received: int
     created: int
     jobs: list[CapturedRef]
+    not_it: list[NotITRef] = Field(default_factory=list)
 
 
 # --- Browsing the shared list ---------------------------------------------------
@@ -141,6 +150,9 @@ class JobFilter(BaseModel):
     sort: SortParam = "recency"
     limit: int = Field(default=50, ge=1, le=200)
     offset: int = Field(default=0, ge=0)
+    # The list as it stood then (a page's `as_of`): postings captured later stay
+    # out, so the pages past the first hold still while the team keeps capturing.
+    captured_before: datetime | None = None
 
     @field_validator("skills", "exclude_terms", "client_locations", "exclude_client_locations", mode="before")
     @classmethod
@@ -350,6 +362,8 @@ class JobPage(Page[JobCard]):
     """A page of the shared list, and how many of everything matching this user has not opened."""
 
     unread: int
+    # When the list was read; sent back as `captured_before` to page through it unchanged.
+    as_of: datetime
 
 
 class ReadAllOut(BaseModel):

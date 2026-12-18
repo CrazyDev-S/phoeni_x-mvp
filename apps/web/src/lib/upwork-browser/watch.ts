@@ -42,7 +42,16 @@ export interface WatchState {
 export type WatchView =
   | { kind: "loading" }
   | { kind: "watching"; state: WatchState; refreshing?: boolean; problem?: string }
-  | { kind: "error"; error: string };
+  | { kind: "error"; error: string }
+  /** Not an IT role: kept out of the shared list, so there is no client to watch. */
+  | { kind: "not_it"; category: string | null };
+
+/** The server turned the posting away as not an IT role (`NOT_IT_ROLE`); null for any other error. */
+export function notItRole(error: unknown): { category: string | null } | null {
+  if (!(error instanceof ApiError) || error.code !== "NOT_IT_ROLE") return null;
+  const category = (error.detail as { category?: unknown } | undefined)?.category;
+  return { category: typeof category === "string" ? category : null };
+}
 
 type Read = "page" | "fresh" | "none";
 
@@ -122,6 +131,9 @@ export class Watch {
       state.events.forEach((event) => this.alert(state, event));
     } catch (e) {
       if (this.ended) return;
+      const notIt = notItRole(e);
+      // The verdict stands: no more reading, nothing to watch.
+      if (notIt) return this.set({ kind: "not_it", category: notIt.category });
       this.fail(e);
     }
     this.plan();

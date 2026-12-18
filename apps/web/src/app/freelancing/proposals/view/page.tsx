@@ -53,6 +53,7 @@ import {
   type ProposalVersion,
   type ProposalVersions,
 } from "@/lib/proposal-writer";
+import { copyText } from "@/lib/clipboard";
 import { NO_NAME, resign } from "@/lib/mail";
 import { copyStyled } from "@/lib/text-styles";
 import { cn } from "@/lib/utils";
@@ -73,7 +74,7 @@ function ProposalEditor({ id }: { id: string }) {
     queryFn: () => request<Proposal>(`/api/v1/freelancing/proposals/${id}`),
     // Quick while an email goes out, so it reads Sent as soon as it has.
     refetchInterval: (q) =>
-      q.state.data?.emails?.some((e) => e.status === "queued" || e.status === "sending") ? 4_000 : false,
+      q.state.data?.emails?.some((e) => e.status === "queued" || e.status === "sending") ? 1_500 : false,
   });
   const profiles = useQuery({
     queryKey: ["freelancing", "profiles"],
@@ -199,10 +200,13 @@ function ProposalEditor({ id }: { id: string }) {
   };
 
   const copy = (text: string, what: string, rich = false) => {
-    void (rich ? copyStyled(text) : navigator.clipboard.writeText(text));
-    toast.success(`${what} copied`, {
-      description: data?.kind === "email" ? "Ready to paste into your email." : "Ready to paste into Upwork.",
-    });
+    void (rich ? copyStyled(text) : copyText(text)).then(
+      () =>
+        toast.success(`${what} copied`, {
+          description: data?.kind === "email" ? "Ready to paste into your email." : "Ready to paste into Upwork.",
+        }),
+      () => toast.error(`Could not copy the ${what.toLowerCase()}`, { description: "Select it and copy by hand." }),
+    );
   };
 
   if (isLoading || !data) {
@@ -449,6 +453,7 @@ function ProposalEditor({ id }: { id: string }) {
         <aside className="min-w-0 space-y-3">
           {email && (
             <EmailSend
+              jobId={data.job_id}
               proposal={data}
               senderId={mailboxId}
               onSender={(next, previous) => {

@@ -291,6 +291,8 @@ export interface Page<T> {
 /** A page of the shared list, and how many of everything it matches this user has not opened. */
 export interface JobPage extends Page<JobCard> {
   unread: number;
+  /** When the list was read: sent back as `captured_before`, later pages show the list as it was then. */
+  as_of: string;
 }
 
 /**

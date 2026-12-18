@@ -21,7 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import CITEXT
+from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -60,6 +60,29 @@ class Mailbox(PrimaryKey, Timestamps, Base):
     # Why the extension could not send from it (signed out, the page changed). Its queue waits while set.
     problem: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     last_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The test email the user last asked for ({state: asked | sending | done, at, where, sent,
+    # problem}): it waits here for the browser that has the mailbox open (``shared.mail.presence``).
+    test: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class MailBrowser(PrimaryKey, Timestamps, Base):
+    """One of the user's browsers with the PhoeniX extension, and the webmail accounts
+    open in it, as the extension last read its tabs. How a mailbox stands comes from
+    these: nothing is checked against a list (``shared.mail.presence``)."""
+
+    __tablename__ = "mail_browsers"
+    __table_args__ = (UniqueConstraint("user_id", "key"),)
+
+    user_id: Mapped[uuid.UUID] = _owner()
+    # The extension's own id for its browser, kept in that browser.
+    key: Mapped[str] = mapped_column(Text, nullable=False)
+    # "Chrome on Windows".
+    label: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    # One per account open in a tab there: {provider, email (None when the page doesn't
+    # say), name, state, detail}.
+    accounts: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
+    # When it last said: one silent for a couple of minutes is closed or asleep.
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class OutboxEmail(PrimaryKey, Timestamps, Base):

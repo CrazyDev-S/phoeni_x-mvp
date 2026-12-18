@@ -9,6 +9,8 @@
  * The backend writes the same bold and italic (backend/app/freelancing/upwork_text.py).
  */
 
+import { copyText } from "./clipboard";
+
 export type StyleId =
   | "bold"
   | "italic"
@@ -247,12 +249,6 @@ export function toHtml(text: string): string {
 }
 
 /** Copy styled text: rich editors paste real bold, plain-text boxes keep the Unicode look. */
-export async function copyStyled(text: string): Promise<void> {
-  if (typeof ClipboardItem === "undefined" || !navigator.clipboard.write) return navigator.clipboard.writeText(text);
-  await navigator.clipboard.write([
-    new ClipboardItem({
-      "text/plain": new Blob([text], { type: "text/plain" }),
-      "text/html": new Blob([toHtml(text)], { type: "text/html" }),
-    }),
-  ]);
+export function copyStyled(text: string): Promise<void> {
+  return copyText(text, toHtml(text));
 }

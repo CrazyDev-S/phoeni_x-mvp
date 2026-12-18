@@ -12,7 +12,6 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 
-from app.llm.catalog import cost_micros
 from app.llm.provider import LLMEvent, LLMProviderPort, LLMRequest, LLMResponse, Usage
 
 # How often a running turn reports its reasoning, and how much of it to keep.
@@ -28,7 +27,7 @@ async def streamed_turn(
     """Run ``request`` streaming, ``report`` a ``thinking`` event every few seconds."""
     summary: list[str] = []
     last_sent = 0.0
-    usage = Usage()
+    usage, cost = Usage(), 0
     text_parts: list[str] = []
     stop_reason: str | None = None
     final_text: str | None = None
@@ -53,13 +52,9 @@ async def streamed_turn(
         elif event.type == "text_delta":
             text_parts.append(str(event.data.get("text", "")))
         elif event.type == "usage":
-            usage = Usage(
-                input_tokens=event.data.get("input_tokens", 0),
-                output_tokens=event.data.get("output_tokens", 0),
-                cache_read_tokens=event.data.get("cache_read_tokens", 0),
-                cache_write_5m_tokens=event.data.get("cache_write_5m_tokens", 0),
-                cache_write_1h_tokens=event.data.get("cache_write_1h_tokens", 0),
-            )
+            usage = Usage.of(event.data)
+            # The adapter priced each request it made; a sum can't be repriced.
+            cost = event.data.get("cost_usd_micros", 0)
         elif event.type == "done":
             stop_reason = event.data.get("stop_reason")
             final_text = event.data.get("text")
@@ -82,5 +77,5 @@ async def streamed_turn(
         model=getattr(provider, "model", ""),
         latency_ms=int((time.perf_counter() - started) * 1000),
         # Without this every streamed call - and every generation's total - read $0.
-        cost_usd_micros=cost_micros(getattr(provider, "spec", None), usage.as_dict()),
+        cost_usd_micros=cost,
     )

@@ -37,7 +37,6 @@ import {
   invalidateFreelancing,
   type FreelancerProfile,
   type JobCard,
-  type PortfolioLink,
   type ProposalKind,
 } from "@/lib/freelancing";
 import { MAIL_KEY, mail } from "@/lib/mail";
@@ -60,32 +59,20 @@ const LEAD_WITH: Record<ProposalKind, string> = {
 export function NewProposalDialog({
   open,
   jobId,
-  kind: initialKind = "proposal",
-  references = [],
   onClose,
 }: {
   open: boolean;
   /** Preselected, when opened from a posting. */
   jobId?: string | null;
-  /** The form it opens on; the dialog can still switch. */
-  kind?: ProposalKind;
-  /** Portfolio links picked on the preselected posting, cited as live products like the client's. */
-  references?: PortfolioLink[];
   onClose: () => void;
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [job, setJob] = useState(jobId ?? "");
-  const [kind, setKind] = useState<ProposalKind>(initialKind);
+  const [kind, setKind] = useState<ProposalKind>("proposal");
   const [profile, setProfile] = useState(NO_PROFILE);
   const [instruction, setInstruction] = useState("");
   const [sender, setSender] = useState<string | null>(null);
-  // Each opening starts on the form it was opened for.
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) setKind(initialKind);
-  }
 
   const focused = useQuery({
     queryKey: ["freelancing", "jobs", "focused"],
@@ -109,8 +96,6 @@ export function NewProposalDialog({
   const email = kind === "email";
   const accounts = mailboxes.data ?? [];
   const from = sender ?? defaultSender(accounts)?.id ?? null;
-  // Picked on the preselected posting; another posting picked here has none.
-  const cited = chosenJob === jobId ? references : [];
 
   const generate = useMutation({
     mutationFn: () =>
@@ -122,7 +107,6 @@ export function NewProposalDialog({
           profile_id: profile === NO_PROFILE ? null : profile,
           mailbox_id: email ? from : null,
           instruction: instruction.trim() || null,
-          references: cited,
         }),
       }),
     onSuccess: ({ proposal_id }) => {
@@ -255,25 +239,6 @@ export function NewProposalDialog({
                 />
               )}
             </FormField>
-            {cited.length > 0 && (
-              <div className="space-y-1.5">
-                <p className="text-[13px] font-medium">
-                  Portfolio links <span className="text-muted-foreground tabular-nums">{cited.length}</span>
-                </p>
-                <ul className="flex flex-wrap gap-1.5">
-                  {cited.map((link) => (
-                    <li
-                      key={link.url}
-                      title={link.url}
-                      className="bg-brand/8 text-foreground max-w-48 truncate rounded-md px-2 py-0.5 text-xs font-medium"
-                    >
-                      {link.name}
-                    </li>
-                  ))}
-                </ul>
-                <p className="text-muted-foreground text-xs">The draft aims at these as the target, never as your own work.</p>
-              </div>
-            )}
           </FieldGroup>
         )}
 

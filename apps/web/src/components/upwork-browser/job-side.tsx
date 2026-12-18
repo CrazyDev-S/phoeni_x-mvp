@@ -2,7 +2,7 @@
 
 import { jobUrl } from "@phoenix/upwork-page";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, FolderSearch, KanbanSquare, ListChecks, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, FolderSearch, KanbanSquare, ListChecks, Send, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -42,11 +42,14 @@ type Tool = "client" | "portfolio" | "writer";
  */
 export function JobSide({ tab, posting }: { tab: TabView; posting: string }) {
   const watch = useWatch(posting);
+  const notIt = watch?.kind === "not_it";
   // The tab's page (or its watch) puts the posting in the shared list within
-  // seconds of opening it; until then the lookup says 404 and asks again.
+  // seconds of opening it; until then the lookup says 404 and asks again. A
+  // posting that is not an IT role never goes in, so it is not asked for.
   const lookup = useQuery({
     queryKey: ["freelancing", "job-key", posting],
     queryFn: () => request<JobDetail>(`${JOBS}/upwork/${posting}`),
+    enabled: !notIt,
     retry: false,
     refetchInterval: (query) => (query.state.data ? false : 4_000),
   });
@@ -62,6 +65,7 @@ export function JobSide({ tab, posting }: { tab: TabView; posting: string }) {
   });
   const job = detail.data;
 
+  if (watch?.kind === "not_it") return <NotIT category={watch.category} />;
   if (!job) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
@@ -77,6 +81,21 @@ export function JobSide({ tab, posting }: { tab: TabView; posting: string }) {
     );
   }
   return <Loaded tab={tab} posting={posting} job={job} watch={watch} />;
+}
+
+/** A posting PhoeniX turned away as not an IT role: what it is, and that it stays out of the list. */
+function NotIT({ category }: { category: string | null }) {
+  return (
+    <div role="status" className="border-warning/40 bg-warning/10 m-3 flex gap-2.5 rounded-md border border-l-[3px] p-3">
+      <Ban className="text-warning mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 space-y-0.5">
+        <p className="text-warning text-sm font-semibold">Not an IT role</p>
+        <p className="text-muted-foreground text-xs leading-relaxed">
+          {category ? `${category} work. ` : ""}PhoeniX keeps it out of the job list.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 function Loaded({

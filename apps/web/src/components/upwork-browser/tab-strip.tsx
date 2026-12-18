@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Ban,
   BriefcaseBusiness,
   Globe,
   LayoutList,
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { clientIsHere } from "@/lib/freelancing";
+import { copyText } from "@/lib/clipboard";
 import { upworkBrowser, useWatch, type TabView } from "@/lib/upwork-browser/browser";
 import { UPWORK_HOME, type TabKind } from "@/lib/upwork-browser/tabs";
 import { cn } from "@/lib/utils";
@@ -185,8 +187,10 @@ function Tab({
   onDragEnter: () => void;
   onDragEnd: () => void;
 }) {
-  const Mark = MARK[tab.kind];
   const watch = useWatch(tab.kind === "posting" ? tab.posting : null);
+  // A posting that is not an IT role: the tab says so before it is even opened.
+  const notIt = watch?.kind === "not_it";
+  const Mark = notIt ? Ban : MARK[tab.kind];
   const here =
     watch?.kind === "watching" && clientIsHere(watch.state.activity.last_client_activity ?? null);
   return (
@@ -196,7 +200,7 @@ function Tab({
       aria-label={tab.title}
       data-active={active}
       tabIndex={active ? 0 : -1}
-      title={`${tab.title}\n${tab.url}`}
+      title={`${notIt ? "Not an IT role\n" : ""}${tab.title}\n${tab.url}`}
       draggable
       onDragStart={(event) => {
         event.dataTransfer.effectAllowed = "move";
@@ -232,7 +236,7 @@ function Tab({
         ) : here ? (
           <HereDot className="mx-[3px]" />
         ) : (
-          <Mark className={cn("size-3.5 shrink-0", active && tab.kind === "posting" && "text-brand")} />
+          <Mark className={cn("size-3.5 shrink-0", notIt ? "text-warning" : active && tab.kind === "posting" && "text-brand")} />
         )}
         <span className="min-w-0 flex-1 truncate @max-[60px]/tab:hidden">{tab.title}</span>
         <button
@@ -268,7 +272,7 @@ function TabMenu({ tab, x, y, onClose }: { tab: TabView; x: number; y: number; o
         <DropdownMenuItem onSelect={() => upworkBrowser.closeOthers(tab.id)}>Close others</DropdownMenuItem>
         <DropdownMenuItem onSelect={() => upworkBrowser.closeRight(tab.id)}>Close to the right</DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => void navigator.clipboard.writeText(tab.url)}>Copy link</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void copyText(tab.url)}>Copy link</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -86,6 +86,11 @@ class UserSettings(Timestamps, Base):
     display_timezone: Mapped[str] = mapped_column(
         Text, nullable=False, server_default="America/New_York"
     )
+    # How often each browser with the PhoeniX extension says which webmail accounts it
+    # has open: 1, 10 or 30 minutes, or 0 for never on its own (``shared.mail.presence``).
+    mail_check_minutes: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default="10"
+    )
 
     user: Mapped[User] = relationship(back_populates="settings")
 

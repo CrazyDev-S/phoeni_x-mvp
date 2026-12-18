@@ -21,6 +21,7 @@ from app.models.freelancing import (
     FreelanceJob,
     FreelanceJobAlert,
     FreelanceJobMark,
+    FreelanceJobScreen,
     FreelanceJobTrack,
     FreelanceJobTrackEvent,
     FreelanceJobWatch,
@@ -33,7 +34,7 @@ from app.models.freelancing import (
 from app.models.generation import Generation, GenerationEvent, LLMCall
 from app.models.job_link import JobLink
 from app.models.maintenance import MaintainedJob
-from app.models.mail import Mailbox, OutboxEmail
+from app.models.mail import MailBrowser, Mailbox, OutboxEmail
 from app.models.outreach import OutreachCompany, OutreachContact, OutreachList
 from app.models.profile import (
     ApplicationFormAnswer,
@@ -62,6 +63,7 @@ __all__ = [
     "FreelanceJob",
     "FreelanceJobAlert",
     "FreelanceJobMark",
+    "FreelanceJobScreen",
     "FreelanceJobTrack",
     "FreelanceJobTrackEvent",
     "FreelanceJobWatch",
@@ -76,6 +78,7 @@ __all__ = [
     "LLMCall",
     "LLMCredential",
     "LinkedInContact",
+    "MailBrowser",
     "Mailbox",
     "OutboxEmail",
     "MaintainedJob",

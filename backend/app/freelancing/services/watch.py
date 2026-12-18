@@ -63,6 +63,14 @@ class WatchNotFound(LookupError):
     """No such posting, or this user is not watching it."""
 
 
+class NotITRole(Exception):
+    """The posting is not an IT role, so it is not in the shared list to watch."""
+
+    def __init__(self, category: str | None) -> None:
+        super().__init__(category)
+        self.category = category
+
+
 # --- the extension's calls --------------------------------------------------------------
 
 
@@ -75,6 +83,8 @@ async def report(session: AsyncSession, user_id: uuid.UUID, body: WatchReport) -
             user_id,
             [CapturedJob(upwork_id=body.upwork_id, view="store", url=body.url, state=body.state)],
         )
+        if captured.not_it:
+            raise NotITRole(captured.not_it[0].category)
         job = await session.get(FreelanceJob, captured.jobs[0].id)
     else:
         job = await _locked(session, FreelanceJob.upwork_id == body.upwork_id)

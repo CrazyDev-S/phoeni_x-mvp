@@ -99,7 +99,9 @@ async def set_stage(
 
     if stage is FreelanceTrackStage.SUBMITTED and track.submitted_at is None:
         track.submitted_at = now
-    if stage in (FreelanceTrackStage.VIEWED, FreelanceTrackStage.INTERVIEWING) and track.client_replied_at is None:
+    # A view is not a reply: the client has answered once they message (Upwork's
+    # interviewing) or hire, whenever the user moves the job there.
+    if stage in (FreelanceTrackStage.INTERVIEWING, FreelanceTrackStage.HIRED) and track.client_replied_at is None:
         track.client_replied_at = now
     track.closed_at = now if stage in CLOSED_STAGES else None
 

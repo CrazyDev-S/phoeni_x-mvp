@@ -6,7 +6,6 @@ import {
   MailPlus,
   Pause,
   Play,
-  Puzzle,
   RotateCw,
   Send,
   Trash2,
@@ -18,8 +17,7 @@ import { useState } from "react";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { ErrorAlert } from "@/components/error-alert";
 import { Panel } from "@/components/panel";
-import { TabNote } from "@/components/shared/email/mailboxes";
-import { useMailState } from "@/components/shared/email/use-mail-state";
+import { SenderNote } from "@/components/shared/email/mailboxes";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -227,7 +225,7 @@ export function ListBar({
   );
 }
 
-/** Why the outbox isn't moving, when it isn't: a held mailbox, no extension, or no webmail tab to send in. */
+/** Why the outbox isn't moving, when it isn't: a held mailbox, or no browser with its webmail open. */
 function OutboxNote({
   mailbox,
   retrying,
@@ -237,7 +235,6 @@ function OutboxNote({
   retrying: boolean;
   onRetry: () => void;
 }) {
-  const state = useMailState();
   if (mailbox?.problem) {
     return (
       <span className="text-warning flex min-w-0 items-center gap-1.5 text-xs">
@@ -257,17 +254,5 @@ function OutboxNote({
       </span>
     );
   }
-  if (!state) return null;
-  if (state.extension === "ready")
-    return mailbox ? (
-      <TabNote mailbox={mailbox} tabs={state.tabs} className="text-xs" />
-    ) : null;
-  return (
-    <span className="text-warning flex items-center gap-1.5 text-xs">
-      <Puzzle className="size-3.5 shrink-0" />
-      {state.extension === "absent"
-        ? "Waiting for the PhoeniX extension in your browser"
-        : "Sign in to the PhoeniX extension to send"}
-    </span>
-  );
+  return mailbox ? <SenderNote mailbox={mailbox} className="text-xs" /> : null;
 }

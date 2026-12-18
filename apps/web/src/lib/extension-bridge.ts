@@ -42,8 +42,6 @@ const ANSWER_MS = 800;
 const CHECK_MS = 45_000;
 // The extension gives up reading more profile pages after 75 s.
 const PROFILE_MS = 100_000;
-// Sending a test email, and the pause before its tab closes, fit inside this.
-const TEST_MS = 150_000;
 
 type Asked<T> =
   | { kind: "done"; result: T }
@@ -79,7 +77,8 @@ const inBrowser: Line = {
 };
 
 const inDesktop: Line = {
-  listen: (heard) => listen<Reply>("extension-reply", (event) => heard(event.payload)),
+  listen: (heard) =>
+    listen<Reply>("extension-reply", (event) => heard(event.payload)),
   send: (message) => invoke("extension_send", { message }),
 };
 
@@ -144,55 +143,4 @@ export function readUpworkProfile(url: string): Promise<Asked<ProfileRead>> {
  */
 export function askToFindClient(url: string): Promise<Asked<{ ok: true }>> {
   return ask<{ ok: true }>("upwork:client", { url }, 5_000);
-}
-
-export type ExtensionState = "absent" | "signed-out" | "ready";
-
-/** A webmail tab open in this browser; Gmail's says which account it is signed in to. */
-export interface MailTab {
-  provider: string;
-  email: string | null;
-}
-
-/** Whether the PhoeniX extension runs in this browser, and the webmail tabs it can send emails in. */
-export async function mailState(): Promise<{ extension: ExtensionState; tabs: MailTab[] }> {
-  const outcome = await ask<{ signedIn: boolean; tabs?: MailTab[] }>("mail:hello", {}, 5_000);
-  if (outcome.kind !== "done") return { extension: "absent", tabs: [] };
-  return {
-    extension: outcome.result.signedIn ? "ready" : "signed-out",
-    tabs: outcome.result.tabs ?? [],
-  };
-}
-
-/** Wake the extension to send the outbox now. Without one, the outbox waits for it. */
-export async function sendOutboxNow(): Promise<void> {
-  await ask("mail:send", {}, 5_000);
-}
-
-export interface MailboxTest {
-  sent: boolean;
-  problem: string;
-}
-
-/** Have the extension send a mailbox a test email in its webmail tab in this browser. */
-export function testMailbox(mailbox: {
-  id: string;
-  provider: string;
-  email: string;
-}): Promise<Asked<MailboxTest>> {
-  return ask<MailboxTest>("mail:test", { mailbox }, TEST_MS);
-}
-
-/** How a mailbox stands in this browser, as the extension reads its webmail tab. */
-export interface MailboxCheck {
-  id: string;
-  state: "ready" | "other-account" | "signed-out" | "changed" | "no-tab" | "asleep";
-  detail: string;
-}
-
-/** Have the extension read each mailbox's webmail tab: open, signed in as it, able to write. It clicks nothing. */
-export function checkMailboxes(
-  mailboxes: { id: string; provider: string; email: string }[],
-): Promise<Asked<MailboxCheck[]>> {
-  return ask<MailboxCheck[]>("mail:check", { mailboxes }, 20_000);
 }

@@ -91,7 +91,19 @@ export type WatchMessage =
 export type WatchReply =
   /** `find`: the portal opened this posting to find its client, and this page is the first to read it. */
   | { ok: true; state: WatchState; find?: "client" }
-  | { ok: false; error: string; signedOut: boolean };
+  | { ok: false; error: string; signedOut: boolean; notIt?: NotIT };
+
+/** The posting is not an IT role, so PhoeniX keeps it out of the shared list and does not watch it. */
+export interface NotIT {
+  category: string | null;
+}
+
+/** The server turned the posting away as not an IT role (`NOT_IT_ROLE`); null for any other error. */
+export function notItRole(error: unknown): NotIT | null {
+  if (!(error instanceof ApiError) || error.code !== "NOT_IT_ROLE") return null;
+  const category = (error.detail as { category?: unknown } | undefined)?.category;
+  return { category: typeof category === "string" ? category : null };
+}
 
 /** Background -> content: a newer state for the posting, changed from another tab. */
 export interface TabMessage {
@@ -165,7 +177,8 @@ async function handle(message: WatchMessage, tab: chrome.tabs.Tab): Promise<Watc
     return find ? { ok: true, state, find: "client" } : { ok: true, state };
   } catch (error) {
     const signedOut = error instanceof ApiError && (error.status === 401 || error.code === "NO_TOKEN");
-    return { ok: false, signedOut, error: error instanceof Error ? error.message : "Something went wrong" };
+    const notIt = notItRole(error) ?? undefined;
+    return { ok: false, signedOut, notIt, error: error instanceof Error ? error.message : "Something went wrong" };
   }
 }
 

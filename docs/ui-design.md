@@ -55,4 +55,21 @@ Accent colour marks the active item, the lead action, and focus. Panels are
   grid: main content and a 320px fact column. No stacked full-width cards.
 - **Overview**: a row of compact stat cells (label, number), then two columns of
   tables (recent, upcoming). No steps bands.
+- **Dashboard** (Freelancing overview): headline counts inline in the header, a
+  range switch (week / month / 3 months) at its end that scopes everything below,
+  then rows of a daily chart (two thirds) beside its companion list (one third).
+  Charts are plain SVG (`components/freelancing/dashboard/daily-chart.tsx` frames
+  them, `chart-marks.tsx` draws them). Each chart's switch offers Lines (the
+  default, the user's preference), Bars and Table, remembered per chart in
+  localStorage `ra.dashboard.view.<chart>`. Lines: 2px, round joins, drawn in,
+  a crosshair with 8px ringed points. Bars: columns at most 24px, groups
+  stacked with a 2px surface gap and side by side (bids beside replies), 4px
+  rounded tops, rising from the baseline. Both: one tooltip listing every series
+  (mouse, arrow keys or a tap), and a legend whose click focuses one series (the
+  rest quiet, the axis fits it, a focused column part sits on the baseline).
+  Legend keys are short strokes.
+- **Chart colour**: series wear `--series-1..8` (globals.css), one validated
+  colour-blind-safe set shared by every palette, in fixed order per entity so a
+  category or task keeps its colour whatever its rank. A ninth series folds into
+  grey "other"; data not known yet is a lighter grey, never a hue.
 - **Forms** (settings, profile): two-column label/field rows, 32px inputs.

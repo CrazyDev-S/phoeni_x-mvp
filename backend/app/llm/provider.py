@@ -7,7 +7,7 @@ capability flag read from the model catalog - never a try/except around a 400.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Literal, Protocol
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -79,15 +79,19 @@ class Usage:
     cache_read_tokens: int = 0
     cache_write_5m_tokens: int = 0
     cache_write_1h_tokens: int = 0
+    # Searches the provider ran for the call, each billed on top of the tokens.
+    web_search_requests: int = 0
+
+    @classmethod
+    def of(cls, data: dict[str, Any]) -> Usage:
+        """The usage a dict holds, such as a stream's usage event; other keys are ignored."""
+        return cls(**{f.name: data.get(f.name, 0) or 0 for f in fields(cls)})
+
+    def __add__(self, other: Usage) -> Usage:
+        return Usage(**{f.name: getattr(self, f.name) + getattr(other, f.name) for f in fields(self)})
 
     def as_dict(self) -> dict[str, int]:
-        return {
-            "input_tokens": self.input_tokens,
-            "output_tokens": self.output_tokens,
-            "cache_read_tokens": self.cache_read_tokens,
-            "cache_write_5m_tokens": self.cache_write_5m_tokens,
-            "cache_write_1h_tokens": self.cache_write_1h_tokens,
-        }
+        return asdict(self)
 
 
 @dataclass

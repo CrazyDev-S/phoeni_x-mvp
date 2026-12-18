@@ -8,7 +8,7 @@ const MAIL = "/api/v1/shared/email";
 // The sender last picked, for the next email.
 const SENDER_KEY = "phoenix:mail-sender";
 // How often the card looks again while an email is on its way.
-const WATCH_MS = 4_000;
+const WATCH_MS = 1_500;
 // The writer's sign-off when it knows no name.
 export const NO_NAME = "[Your name]";
 
@@ -127,10 +127,6 @@ export function useMail(jobId: string, w: Writer) {
           recipients: to,
         }),
       });
-      // The background sends now rather than at its next round.
-      void chrome.runtime
-        .sendMessage({ type: "mail:send" })
-        .catch(() => undefined);
       await Promise.all([w.refresh(), loadFound()]);
       return true;
     } catch (e) {

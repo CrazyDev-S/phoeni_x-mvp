@@ -8,7 +8,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from app.core.deps import CurrentUser, Session
-from app.freelancing import client_finder, portfolio
+from app.core.timezone import utc_now
+from app.freelancing import client_finder, portfolio, screen
 from app.freelancing.services import jobs
 from app.llm.factory import get_provider
 from app.llm.provider import MissingCredentialError
@@ -57,6 +58,7 @@ async def capture(body: CaptureIn, user: CurrentUser, session: Session) -> Captu
 @router.post("/search", response_model=JobPage)
 async def search(body: JobFilter, user: CurrentUser, session: Session) -> JobPage:
     """The shared list, filtered. Answered from the database: instant, and free."""
+    as_of = body.captured_before or utc_now()
     rows, total = await jobs.browse(session, user.id, body)
     return JobPage(
         items=await jobs.cards(session, user.id, rows),
@@ -64,6 +66,7 @@ async def search(body: JobFilter, user: CurrentUser, session: Session) -> JobPag
         unread=await jobs.unread(session, user.id, body),
         limit=body.limit,
         offset=body.offset,
+        as_of=as_of,
     )
 
 
@@ -123,6 +126,9 @@ async def run_saved_search(
 @router.get("/upwork/{upwork_id}", response_model=JobDetail)
 async def get_job_by_key(upwork_id: str, user: CurrentUser, session: Session) -> JobDetail:
     """The posting a browser has open, by the key in its Upwork address; 404 until it is in the list."""
+    judged = await screen.verdict(session, upwork_id.removeprefix("~"))
+    if judged and not judged.it_role:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=screen.not_it_detail(judged.category))
     row = await jobs.job_by_key(session, upwork_id)
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not in the shared list yet")

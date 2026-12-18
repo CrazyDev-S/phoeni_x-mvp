@@ -20,7 +20,6 @@ from app.models.outreach import OutreachCompany, OutreachContact, OutreachList
 from app.models.resume import BaseResume
 from app.remote.autoapply.services import usable_resumes
 from app.remote.outreach import loop, sheet
-from app.schemas.mail import MailboxOut
 from app.schemas.outreach import (
     ContactOut,
     ContactPatch,
@@ -37,7 +36,7 @@ from app.schemas.outreach import (
     UploadOut,
 )
 from app.services.generation import cancel
-from app.shared.mail import outbox
+from app.shared.mail import live, outbox, presence
 
 router = APIRouter(prefix="/outreach", tags=["outreach"])
 
@@ -65,12 +64,10 @@ def _status(contact: OutreachContact, email: OutboxEmail | None) -> OutreachStat
 async def overview(user: CurrentUser, session: Session) -> OutreachOut:
     resumes = await session.scalars(usable_resumes(user.id).order_by(BaseResume.created_at.desc()))
     mailboxes = await session.scalars(select(Mailbox).where(Mailbox.user_id == user.id).order_by(Mailbox.created_at))
+    browsers = await presence.browsers(session, user.id)
     return OutreachOut(
         lists=await _summaries(session, user.id),
-        mailboxes=[
-            MailboxOut.model_validate(m).model_copy(update={"sent_today": await outbox.sent_in_day(session, m)})
-            for m in mailboxes.all()
-        ],
+        mailboxes=[await outbox.mailbox_shown(session, m, browsers) for m in mailboxes.all()],
         resumes=[ResumeChoice(id=r.id, display_name=r.display_name) for r in resumes],
     )
 
@@ -257,6 +254,7 @@ async def queue_send(list_id: uuid.UUID, body: SendIn, user: CurrentUser, sessio
         email.to_email, email.to_name = contact.email, contact.full_name or contact.first_name
         email.subject, email.body, email.about = contact.subject, contact.body, listing.name
         outbox.queue(email, box.id)
+    live.wake(session, user.id)
     return await _detail(session, listing)
 
 

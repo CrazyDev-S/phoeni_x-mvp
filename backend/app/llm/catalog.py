@@ -1,8 +1,18 @@
 """Model capabilities and pricing.
 
 Seeded into the ``model_catalog`` table so adding a model or correcting a
-price is data, not a deploy. Figures are from the Anthropic API reference;
-prices are integer micro-dollars per million tokens, never floats.
+price is data, not a deploy. Figures are from the providers' pricing pages
+(checked 2026-12-18); token prices are integer micro-dollars per million
+tokens, never floats.
+
+What a call costs is more than its tokens:
+
+* Every web search is billed on its own, $10 per 1,000 at both providers.
+  Search-heavy calls spend more on searches than on tokens.
+* Haiku 5.5 has two rate cards: a request whose prompt (input plus cache
+  reads and writes) is over 100K tokens pays 5x every token price. Each
+  request is priced on its own, so a turn resumed after a pause is priced
+  leg by leg, never on its sum.
 
 The capability flags exist because the providers genuinely disagree, and the
 disagreements are 400-level errors rather than soft failures:
@@ -25,6 +35,7 @@ from dataclasses import asdict, dataclass, field
 from app.models.enums import LLMProvider
 
 M = 1_000_000  # micro-dollars in a dollar
+WEB_SEARCH = 10_000  # micro-dollars per search: $10 per 1,000
 
 
 @dataclass(frozen=True)
@@ -41,6 +52,12 @@ class ModelSpec:
     price_cache_read_usd_micros: int = 0
     price_cache_write_5m_usd_micros: int = 0
     price_cache_write_1h_usd_micros: int = 0
+    # Each web search the provider runs for the call, on top of its tokens.
+    price_web_search_usd_micros: int = 0
+    # A request whose prompt is longer than this pays every token price times
+    # long_prompt_factor. 0: one price at any length.
+    long_prompt_tokens: int = 0
+    long_prompt_factor: int = 1
     caps: dict = field(default_factory=dict)
 
     def as_row(self) -> dict:
@@ -85,9 +102,11 @@ ANTHROPIC_MODELS = [
         min_cacheable_prefix_tokens=512,
         price_in_usd_micros=2 * M,
         price_out_usd_micros=10 * M,
-        price_cache_read_usd_micros=int(0.2 * M),
+        # Cache hits are 0.05x input on Sonnet 5.5, half Sonnet 5's.
+        price_cache_read_usd_micros=int(0.1 * M),
         price_cache_write_5m_usd_micros=int(2.5 * M),
         price_cache_write_1h_usd_micros=4 * M,
+        price_web_search_usd_micros=WEB_SEARCH,
         caps=_anthropic_caps(
             effort=True,
             adaptive_thinking=True,
@@ -108,6 +127,7 @@ ANTHROPIC_MODELS = [
         price_cache_read_usd_micros=int(0.5 * M),      # 0.1x input
         price_cache_write_5m_usd_micros=int(6.25 * M),  # 1.25x input
         price_cache_write_1h_usd_micros=10 * M,         # 2x input
+        price_web_search_usd_micros=WEB_SEARCH,
         caps=_anthropic_caps(
             effort=True,
             adaptive_thinking=True,
@@ -128,6 +148,7 @@ ANTHROPIC_MODELS = [
         price_cache_read_usd_micros=int(0.2 * M),
         price_cache_write_5m_usd_micros=int(2.5 * M),
         price_cache_write_1h_usd_micros=4 * M,
+        price_web_search_usd_micros=WEB_SEARCH,
         # Sonnet 5 does not take mid-conversation system messages.
         caps=_anthropic_caps(effort=True, adaptive_thinking=True),
     ),
@@ -144,6 +165,7 @@ ANTHROPIC_MODELS = [
         price_cache_read_usd_micros=int(0.3 * M),
         price_cache_write_5m_usd_micros=int(3.75 * M),
         price_cache_write_1h_usd_micros=6 * M,
+        price_web_search_usd_micros=WEB_SEARCH,
         # Effort stops at max with no xhigh; no mid-conversation system messages.
         caps=_anthropic_caps(effort=True, adaptive_thinking=True),
     ),
@@ -152,14 +174,18 @@ ANTHROPIC_MODELS = [
         model_id="claude-haiku-5-5",
         display_name="Claude Haiku 5.5",
         tier="fast",
-        context_window=200_000,
-        max_output_tokens=64_000,
+        context_window=1_000_000,
+        max_output_tokens=128_000,
         min_cacheable_prefix_tokens=1024,
-        price_in_usd_micros=int(0.8 * M),
-        price_out_usd_micros=4 * M,
-        price_cache_read_usd_micros=int(0.08 * M),
-        price_cache_write_5m_usd_micros=1 * M,
-        price_cache_write_1h_usd_micros=int(1.6 * M),
+        # For prompts up to 100K tokens; longer ones pay 5x (below).
+        price_in_usd_micros=int(0.1 * M),
+        price_out_usd_micros=int(0.5 * M),
+        price_cache_read_usd_micros=int(0.01 * M),
+        price_cache_write_5m_usd_micros=int(0.125 * M),
+        price_cache_write_1h_usd_micros=int(0.2 * M),
+        price_web_search_usd_micros=WEB_SEARCH,
+        long_prompt_tokens=100_000,
+        long_prompt_factor=5,
         caps=_anthropic_caps(effort=True, adaptive_thinking=True),
     ),
     ModelSpec(
@@ -175,6 +201,7 @@ ANTHROPIC_MODELS = [
         price_cache_read_usd_micros=int(0.1 * M),
         price_cache_write_5m_usd_micros=int(1.25 * M),
         price_cache_write_1h_usd_micros=2 * M,
+        price_web_search_usd_micros=WEB_SEARCH,
         # effort errors here, and thinking still takes budget_tokens.
         caps=_anthropic_caps(effort=False, adaptive_thinking=False),
     ),
@@ -223,6 +250,7 @@ OPENAI_MODELS = [
         price_in_usd_micros=int(0.1 * M),
         price_out_usd_micros=int(0.5 * M),
         price_cache_read_usd_micros=int(0.01 * M),
+        price_web_search_usd_micros=WEB_SEARCH,
         caps={
             "explicit_cache_breakpoints": False,
             "native_json_schema": True,
@@ -329,13 +357,22 @@ def belongs_to_other_provider(provider: LLMProvider, model_id: str) -> bool:
 
 
 def cost_micros(spec: ModelSpec | None, usage: dict) -> int:
-    """Cost in micro-dollars. Integer arithmetic end to end."""
+    """ONE request's cost in micro-dollars: tokens and searches. Integer arithmetic end to end.
+
+    Never pass it a sum of requests: a prompt's length picks its token prices.
+    """
     if spec is None or spec.caps.get("pricing_unknown"):
         return 0
-    return (
+    read = usage.get("cache_read_tokens", 0)
+    written_5m = usage.get("cache_write_5m_tokens", 0)
+    written_1h = usage.get("cache_write_1h_tokens", 0)
+    prompt = usage.get("input_tokens", 0) + read + written_5m + written_1h
+    long = spec.long_prompt_tokens and prompt > spec.long_prompt_tokens
+    tokens = (
         usage.get("input_tokens", 0) * spec.price_in_usd_micros
         + usage.get("output_tokens", 0) * spec.price_out_usd_micros
-        + usage.get("cache_read_tokens", 0) * spec.price_cache_read_usd_micros
-        + usage.get("cache_write_5m_tokens", 0) * spec.price_cache_write_5m_usd_micros
-        + usage.get("cache_write_1h_tokens", 0) * spec.price_cache_write_1h_usd_micros
-    ) // M
+        + read * spec.price_cache_read_usd_micros
+        + written_5m * spec.price_cache_write_5m_usd_micros
+        + written_1h * spec.price_cache_write_1h_usd_micros
+    ) * (spec.long_prompt_factor if long else 1) // M
+    return tokens + usage.get("web_search_requests", 0) * spec.price_web_search_usd_micros

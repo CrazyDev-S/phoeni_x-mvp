@@ -8,11 +8,18 @@
  * went. It never opens a tab: a mailbox with no tab open waits for one. No
  * password or sign-in ever leaves the browser.
  *
- * It wakes on an alarm, at the moment the server says the next email is due,
- * when a webmail tab finishes loading, and when the portal or the card on an
- * Upwork posting asks (`mail:send`). One email at a time.
- *
- * `check` reads how each mailbox stands in this browser without sending.
+ * On the user's schedule (every 1, 10 or 30 minutes, or never on its own; the
+ * server says which with every answer) it reads every Gmail and Outlook tab in
+ * this browser, clicking nothing, and tells the server which accounts are open
+ * here and whether each can write (`sync`). The server matches them to the
+ * registered mailboxes, and the portal, in any browser or the desktop app,
+ * offers the others to register. It also syncs when the browser starts and
+ * when a webmail tab finishes loading. And it syncs the moment the server says
+ * "look" on this browser's live line (`lib/mail-line`): a test asked for, an
+ * email queued or "Check now", from wherever the portal is open. A test then
+ * comes back here when this browser has its mailbox ready, and an email goes
+ * at once. It sends at the moment the server says the next one is due. One
+ * email at a time.
  */
 import { api, getSettings, toBase64 } from "./api";
 import { loaded } from "./page";
@@ -20,22 +27,22 @@ import {
   accountOf,
   MAIL_TAB_URLS,
   PROVIDER_NAME,
-  probeInPage,
   providerOf,
+  readInPage,
   sendInPage,
+  type PageAccount,
   type PageFile,
-  type Probe,
   type Provider,
   type Sent,
 } from "./webmail";
 
 const BASE = "/api/v1/shared/email";
-const POLL = "mail";
+const SYNC = "mail";
 const DUE = "mail:due";
+// This browser's own id, for the server to tell its word from another browser's.
+const BROWSER_KEY = "mailBrowser";
 // More than one per wake only when several mailboxes are due at once.
 const PER_WAKE = 5;
-// A webmail tab just loaded: its app sets itself up (Gmail's title names the account) before it's used.
-const SETTLE_MS = 5_000;
 
 interface OutboxItem {
   id: string;
@@ -59,6 +66,27 @@ export interface TestMailbox {
   email: string;
 }
 
+interface SyncOut {
+  tests: TestMailbox[];
+  send: boolean;
+  /** Minutes until this browser checks again on its own; 0: only when asked. */
+  every_minutes: number;
+}
+
+/** A webmail account open in a tab here, as the server hears of it. */
+interface OpenAccount extends Omit<PageAccount, "state"> {
+  provider: Provider;
+  state: PageAccount["state"] | "asleep";
+}
+
+// One tab per account goes to the server: the one most able to send.
+const RANK: Record<OpenAccount["state"], number> = {
+  ready: 3,
+  asleep: 2,
+  "signed-out": 1,
+  changed: 0,
+};
+
 /** A webmail tab open in this browser, and the account it is signed in to when its page says. */
 export interface MailTab {
   tabId: number;
@@ -79,22 +107,20 @@ const exclusive = <T>(work: () => Promise<T>): Promise<T> => {
 };
 
 export function installMail(): void {
-  const poll = () => chrome.alarms.create(POLL, { periodInMinutes: 5 });
-  chrome.runtime.onInstalled.addListener(poll);
-  chrome.runtime.onStartup.addListener(poll);
+  // The browser started, or the extension was installed or updated: say what is open, and learn the schedule.
+  chrome.runtime.onStartup.addListener(() => void sync());
+  chrome.runtime.onInstalled.addListener(() => void sync());
   chrome.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === POLL || alarm.name === DUE) void sendDue();
+    if (alarm.name === SYNC) void sync();
+    if (alarm.name === DUE) void sendDue();
   });
-  // A webmail tab opened or loaded: what waited for it can go.
+  // A webmail tab opened or loaded: it says so (its page is read once drawn), and what waited for it can go.
   chrome.tabs.onUpdated.addListener((_id, change, tab) => {
-    if (change.status === "complete" && providerOf(tab.url))
-      setTimeout(() => void sendDue(), SETTLE_MS);
+    if (change.status === "complete" && providerOf(tab.url)) void sync();
   });
   chrome.runtime.onMessage.addListener(
     (message: { type?: string; ms?: number }, _sender, reply) => {
       if (message?.type === "mail:pressed") pressed = true;
-      // The card on an Upwork posting just put an email in the outbox.
-      if (message?.type === "mail:send") void sendDue();
       // The page's waits: a timer here runs on time, one in a tab out of sight doesn't.
       if (message?.type === "mail:sleep") {
         setTimeout(() => reply(true), Math.min(Number(message.ms) || 0, 5_000));
@@ -106,7 +132,7 @@ export function installMail(): void {
 }
 
 /** Every webmail tab open in this browser. */
-export async function mailTabs(): Promise<MailTab[]> {
+async function mailTabs(): Promise<MailTab[]> {
   const tabs = await chrome.tabs.query({ url: MAIL_TAB_URLS });
   return tabs.flatMap((tab) => {
     const provider = providerOf(tab.url);
@@ -123,8 +149,126 @@ export async function mailTabs(): Promise<MailTab[]> {
   });
 }
 
+// One sync at a time; each asked for runs, after the one before it.
+let syncing: Promise<void> = Promise.resolve();
+
+/**
+ * The accounts open in this browser, told to the server; then the tests and
+ * the emails that wait for this browser, set going.
+ */
+export function sync(): Promise<void> {
+  const run = syncing.then(look, look);
+  syncing = run.catch(() => undefined);
+  return run;
+}
+
+async function look(): Promise<void> {
+  if (!(await getSettings()).token) return;
+  const out = await api<SyncOut>(`${BASE}/sync`, {
+    method: "POST",
+    body: JSON.stringify({
+      browser: await thisBrowser(),
+      accounts: await openAccounts(),
+    }),
+  });
+  await schedule(out.every_minutes);
+  for (const mailbox of out.tests) void test(mailbox);
+  if (out.send) void sendDue();
+}
+
+/**
+ * The check on its own, as often as the user chose in the portal; none for 0.
+ * Made again only when the period changed: making it again restarts its count.
+ */
+async function schedule(minutes: number): Promise<void> {
+  const alarm = await chrome.alarms.get(SYNC);
+  if (!minutes) {
+    if (alarm) await chrome.alarms.clear(SYNC);
+  } else if (alarm?.periodInMinutes !== minutes) {
+    await chrome.alarms.create(SYNC, {
+      delayInMinutes: minutes,
+      periodInMinutes: minutes,
+    });
+  }
+}
+
+/** Every account open in a webmail tab here, once each, at its best tab. */
+async function openAccounts(): Promise<OpenAccount[]> {
+  const best = new Map<string, OpenAccount>();
+  for (const account of await Promise.all((await mailTabs()).map(read))) {
+    const key = `${account.provider}:${account.email ?? ""}`;
+    const had = best.get(key);
+    if (!had || RANK[account.state] > RANK[had.state]) best.set(key, account);
+  }
+  return [...best.values()];
+}
+
+/** One tab read, never clicked: whose it is, and whether it can write a new message. */
+async function read(tab: MailTab): Promise<OpenAccount> {
+  const { provider } = tab;
+  const name = PROVIDER_NAME[provider];
+  // A tab the browser rested has no page to read; Gmail's title still names its account.
+  if (tab.discarded)
+    return tab.email
+      ? {
+          provider,
+          email: tab.email,
+          name: "",
+          state: "ready",
+          detail: "The browser rested its tab; it wakes to send.",
+        }
+      : {
+          provider,
+          email: null,
+          name: "",
+          state: "asleep",
+          detail: `The browser rested ${name}'s tab. Show it once to check.`,
+        };
+  try {
+    // A tab still navigating has no page to read yet: it is read once loaded.
+    await loaded(tab.tabId);
+    const [frame] = await chrome.scripting.executeScript({
+      target: { tabId: tab.tabId },
+      func: readInPage,
+      args: [{ provider, name }],
+    });
+    const page = frame?.result as PageAccount | undefined;
+    if (page) return { provider, ...page, email: page.email ?? tab.email };
+  } catch {
+    // The tab is navigating, or closed meanwhile.
+  }
+  return {
+    provider,
+    email: tab.email,
+    name: "",
+    state: "changed",
+    detail: `Couldn't read ${name}'s page. Try again in a moment.`,
+  };
+}
+
+/** This browser, as the portal names it: "Chrome on Windows". */
+export async function thisBrowser(): Promise<{ key: string; label: string }> {
+  const stored = (await chrome.storage.local.get(BROWSER_KEY))[BROWSER_KEY] as
+    string | undefined;
+  const key = stored ?? crypto.randomUUID();
+  if (!stored) await chrome.storage.local.set({ [BROWSER_KEY]: key });
+  const agent = (
+    navigator as Navigator & {
+      userAgentData?: { brands: { brand: string }[]; platform: string };
+    }
+  ).userAgentData;
+  const brand =
+    agent?.brands
+      .map((b) => b.brand.replace(/^(Google|Microsoft) /, ""))
+      .find((b) => b !== "Chromium" && !/not.?a.?brand/i.test(b)) ?? "Chrome";
+  return {
+    key,
+    label: agent?.platform ? `${brand} on ${agent.platform}` : brand,
+  };
+}
+
 /** Every email due now, one after another, then an alarm for when the next one is. */
-export function sendDue(): Promise<void> {
+function sendDue(): Promise<void> {
   return exclusive(async () => {
     if (!(await getSettings()).token) return;
     for (let i = 0; i < PER_WAKE; i++) {
@@ -160,9 +304,7 @@ export function sendDue(): Promise<void> {
 }
 
 /** The mailbox sends itself a short email, a file attached, the same way the outbox goes. */
-export function test(
-  mailbox: TestMailbox,
-): Promise<{ sent: boolean; problem: string }> {
+function test(mailbox: TestMailbox): Promise<void> {
   return exclusive(async () => {
     const file = async (): Promise<PageFile> => ({
       name: "PhoeniX test.txt",
@@ -179,14 +321,8 @@ export function test(
       "This is a test from PhoeniX.\n\nYour emails will go out from this mailbox like this one: written and sent in your own Gmail or Outlook tab, as you would by hand.",
       file,
     );
-    const sent = result.outcome === "sent";
-    // No tab open isn't the mailbox's fault: it isn't held for it.
-    if (result.outcome !== "waiting")
-      await report(`${BASE}/mailboxes/${mailbox.id}/tested`, {
-        sent,
-        problem: result.problem,
-      });
-    return { sent, problem: result.problem };
+    // The server holds the mailbox for a broken page, not for a tab that closed ("waiting").
+    await report(`${BASE}/mailboxes/${mailbox.id}/tested`, result);
   });
 }
 
@@ -242,70 +378,6 @@ async function send(
       problem: `Couldn't work in ${name}'s page${failure}.`,
     }
   );
-}
-
-/** How a mailbox stands in this browser: `no-tab`, `asleep` (the browser unloaded it), or what its page shows. */
-export interface MailboxCheck {
-  id: string;
-  state: Probe["state"] | "no-tab" | "asleep";
-  detail: string;
-}
-
-/** Each mailbox's tab read, never clicked: open, signed in as the mailbox, able to write a new message. */
-export function checkMailboxes(
-  mailboxes: TestMailbox[],
-): Promise<MailboxCheck[]> {
-  return Promise.all(mailboxes.map((m) => check(m)));
-}
-
-async function check(mailbox: TestMailbox): Promise<MailboxCheck> {
-  const { id, provider } = mailbox;
-  const name = PROVIDER_NAME[provider];
-  const account = mailbox.email.toLowerCase();
-  const open = (await mailTabs()).filter((tab) => tab.provider === provider);
-  // Gmail's title names its account: the mailbox's own tab, else one that doesn't say yet.
-  const tab =
-    open.find((t) => t.email === account) ?? open.find((t) => t.email === null);
-  if (!tab)
-    return open.length
-      ? {
-          id,
-          state: "other-account",
-          detail: `Gmail is open as ${open.map((t) => t.email).join(", ")}, not ${mailbox.email}.`,
-        }
-      : {
-          id,
-          state: "no-tab",
-          detail: `No ${name} tab is open in this browser.`,
-        };
-  if (tab.discarded)
-    return tab.email === account
-      ? {
-          id,
-          state: "ready",
-          detail: `Open as ${mailbox.email}. The browser rested the tab; it wakes to send.`,
-        }
-      : {
-          id,
-          state: "asleep",
-          detail: `${name} is open, but the browser rested its tab. Show it once to check.`,
-        };
-  try {
-    const [frame] = await chrome.scripting.executeScript({
-      target: { tabId: tab.tabId },
-      func: probeInPage,
-      args: [{ provider, name, from: mailbox.email }],
-    });
-    const probe = frame?.result as Probe | undefined;
-    if (probe) return { id, ...probe };
-  } catch {
-    // The tab is navigating, or closed meanwhile.
-  }
-  return {
-    id,
-    state: "changed",
-    detail: `Couldn't read ${name}'s page. Try again in a moment.`,
-  };
 }
 
 /** A tab that can send: Gmail's only once its title names the account, so it is never the wrong one. */

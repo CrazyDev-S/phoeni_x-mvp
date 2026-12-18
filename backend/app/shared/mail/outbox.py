@@ -30,7 +30,8 @@ from app.core.timezone import utc_now
 from app.db.session import SessionLocal
 from app.models.enums import OutboxStatus as S
 from app.models.mail import Mailbox, OutboxEmail
-from app.schemas.mail import SentEmail
+from app.schemas.mail import MailboxOut, SentEmail
+from app.shared.mail import presence
 
 log = logging.getLogger("outbox")
 
@@ -70,6 +71,7 @@ async def run_outbox(stop: asyncio.Event) -> None:
         try:
             async with SessionLocal() as session:
                 await settle(session)
+                await presence.settle(session)
                 await session.commit()
         except Exception:
             log.exception("outbox tick failed")
@@ -101,6 +103,14 @@ async def sent_in_day(session: AsyncSession, mailbox: Mailbox) -> int:
             OutboxEmail.sent_at > utc_now() - DAY,
         )
     ) or 0
+
+
+async def mailbox_shown(session: AsyncSession, mailbox: Mailbox, browsers: presence.Browsers) -> MailboxOut:
+    """A mailbox as the portal shows it: what it sent today, and how it stands in the user's browsers now."""
+    out = MailboxOut.model_validate(mailbox)
+    out.sent_today = await sent_in_day(session, mailbox)
+    out.seen = presence.standing(mailbox, browsers, utc_now())
+    return out
 
 
 async def claim(user_id: uuid.UUID, tabs: list[OpenTab]) -> Claimed:
@@ -171,6 +181,19 @@ async def let_go(session: AsyncSession, mailbox: Mailbox) -> None:
         update(OutboxEmail)
         .where(OutboxEmail.mailbox_id == mailbox.id, OutboxEmail.status == S.QUEUED)
         .values(status=S.FAILED, problem=MAILBOX_GONE, send_after=None)
+    )
+
+
+async def waiting(session: AsyncSession, mailbox_ids: list[uuid.UUID]) -> bool:
+    """Whether an email waits in the outbox on any of these mailboxes."""
+    if not mailbox_ids:
+        return False
+    return bool(
+        await session.scalar(
+            select(OutboxEmail.id)
+            .where(OutboxEmail.mailbox_id.in_(mailbox_ids), OutboxEmail.status == S.QUEUED)
+            .limit(1)
+        )
     )
 
 

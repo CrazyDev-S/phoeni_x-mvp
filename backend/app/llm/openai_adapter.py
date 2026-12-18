@@ -126,6 +126,12 @@ class OpenAIAdapter:
             input_tokens=max(0, (getattr(u, "input_tokens", 0) or 0) - cached),
             output_tokens=getattr(u, "output_tokens", 0) or 0,
             cache_read_tokens=cached,
+            # Each search the model ran is an output item, billed per call on top of the tokens.
+            web_search_requests=sum(
+                1
+                for item in getattr(resp, "output", None) or []
+                if getattr(item, "type", "") == "web_search_call" and getattr(item, "status", "") != "failed"
+            ),
         )
         try:
             parsed = json.loads(text) if text else None

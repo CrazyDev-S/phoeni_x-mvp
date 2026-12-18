@@ -5,8 +5,10 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 
 from app.core.deps import CurrentUser, Session
+from app.freelancing.screen import not_it_detail
 from app.freelancing.services import watch
 from app.schemas.freelancing import AlertFeed, WatchOut, WatchPatch, WatchReport
 
@@ -27,6 +29,9 @@ async def report(body: WatchReport, user: CurrentUser, session: Session) -> Watc
         return await watch.report(session, user.id, body)
     except watch.WatchNotFound:
         raise _NOT_WATCHING from None
+    except watch.NotITRole as exc:
+        # Returned, not raised, so the verdict is committed: the page is judged once.
+        return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": not_it_detail(exc.category)})
 
 
 @router.patch("/watches/{job_id}", response_model=WatchOut)

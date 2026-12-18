@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ids import uuid7
 from app.core.timezone import utc_now
-from app.freelancing import client_finder, portfolio
+from app.freelancing import client_finder, portfolio, screen
 from app.freelancing.capture import COLUMNS, extras, instant, job_url, normalize, stored_view
 from app.freelancing.countries import country_code, country_name
 from app.models.enums import FreelanceJobType, FreelanceTrackStage, GenerationKind, GenerationStatus
@@ -40,6 +40,7 @@ from app.schemas.freelancing import (
     JobDetail,
     JobFilter,
     JobPortfolio,
+    NotITRef,
     SearchRun,
     Teammate,
 )
@@ -50,13 +51,32 @@ from app.shared.email_finder.chain import known_emails
 
 
 async def register(session: AsyncSession, user_id: uuid.UUID, captures: list[CapturedJob]) -> CaptureOut:
-    """Create or refresh one shared row per posting from a batch of captures."""
+    """Create or refresh one shared row per IT posting from a batch of captures.
+
+    A posting judged not an IT role (``freelancing.screen``) never gets a row;
+    one already in the list when it is judged so leaves it, as a delete by no one.
+    """
     # The last capture of each view of each posting; a page can show both
     # (a search list with a posting open beside it).
     latest: dict[str, dict[str, CapturedJob]] = {}
     for capture in captures:
         latest.setdefault(capture.upwork_id, {})[capture.view] = capture
-    keys = sorted(latest)  # one lock order for every batch, so two never deadlock
+
+    now = utc_now()
+    # Before any row is locked: the model may take a few seconds.
+    verdicts, fresh = await screen.screen(session, user_id, latest, now)
+    not_it = sorted(key for key, verdict in verdicts.items() if not verdict.it_role)
+    if left := [key for key in not_it if key in fresh]:
+        await session.execute(
+            update(FreelanceJob)
+            .where(FreelanceJob.upwork_id.in_(left), FreelanceJob.deleted_at.is_(None))
+            .values(deleted_at=now)
+            .execution_options(synchronize_session=False)
+        )
+    turned_away = [NotITRef(upwork_id=key, category=verdicts[key].category) for key in not_it]
+    keys = sorted(set(latest) - set(not_it))  # one lock order for every batch, so two never deadlock
+    if not keys:
+        return CaptureOut(received=len(captures), created=0, jobs=[], not_it=turned_away)
 
     first_title = {
         key: next((c.title for c in views.values() if c.title), None) or "Untitled posting"
@@ -86,7 +106,6 @@ async def register(session: AsyncSession, user_id: uuid.UUID, captures: list[Cap
         )
     )
 
-    now = utc_now()
     for row in rows:
         views = latest[row.upwork_id]
         raw = dict(row.raw or {})
@@ -113,6 +132,7 @@ async def register(session: AsyncSession, user_id: uuid.UUID, captures: list[Cap
             CapturedRef(upwork_id=row.upwork_id, id=row.id, title=row.title, created=row.upwork_id in created)
             for row in rows
         ],
+        not_it=turned_away,
     )
 
 
@@ -230,6 +250,8 @@ def _filtered(stmt, user_id: uuid.UUID, f: JobFilter):
 
 async def browse(session: AsyncSession, user_id: uuid.UUID, f: JobFilter) -> tuple[list[FreelanceJob], int]:
     stmt = _filtered(select(FreelanceJob), user_id, f)
+    if f.captured_before:
+        stmt = stmt.where(FreelanceJob.created_at <= f.captured_before)
     total = await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     order = (
         [FreelanceJob.created_at.desc()]

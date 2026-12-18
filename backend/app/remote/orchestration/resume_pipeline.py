@@ -1242,7 +1242,8 @@ class ResumePipeline:
     def _totals(self) -> dict:
         keys = (
             "input_tokens", "output_tokens", "cache_read_tokens",
-            "cache_write_5m_tokens", "cache_write_1h_tokens", "cost_usd_micros",
+            "cache_write_5m_tokens", "cache_write_1h_tokens", "web_search_requests",
+            "cost_usd_micros",
         )
         return {k: sum(c.get(k, 0) for c in self.calls) for k in keys} | {
             "calls": len(self.calls)

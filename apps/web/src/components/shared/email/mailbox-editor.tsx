@@ -8,189 +8,131 @@ import { ErrorAlert } from "@/components/error-alert";
 import { FormField } from "@/components/form-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  type Mailbox,
-  type MailboxForm,
-  MAIL_KEY,
-  type Provider,
-  WEBMAIL,
-  mail,
-  providerFor,
-} from "@/lib/mail";
+import { type Mailbox, MAIL_KEY, type OpenAccount, mail } from "@/lib/mail";
 import { cn } from "@/lib/utils";
 
-const EMPTY: MailboxForm = {
-  name: "",
-  provider: "gmail",
-  email: "",
-  daily_limit: 40,
-};
-
 /**
- * Registering a mailbox, or changing one: the sender's name (every email from
- * it is signed with it), its address and webmail, and how many emails it may
- * send in a day. The address and webmail stay as registered.
+ * Registering an account open in a browser, or changing a registered one: the
+ * sender's name (every email from it is signed with it) and how many emails it
+ * may send in a day. The address and webmail are the ones its tab is signed in
+ * to; only a page that doesn't say its address asks for it.
  */
 export function MailboxEditor({
-  editing,
+  target,
   onDone,
 }: {
-  editing: Mailbox | null;
+  target: { mailbox: Mailbox } | { account: OpenAccount };
   onDone: () => void;
 }) {
   const client = useQueryClient();
-  const [form, setForm] = useState<MailboxForm>(() =>
-    editing
-      ? {
-          name: editing.name,
-          provider: editing.provider,
-          email: editing.email,
-          daily_limit: editing.daily_limit,
-        }
-      : EMPTY,
-  );
-  const set = <K extends keyof MailboxForm>(key: K, value: MailboxForm[K]) =>
-    setForm((f) => ({ ...f, [key]: value }));
+  const editing = "mailbox" in target ? target.mailbox : null;
+  const account = "account" in target ? target.account : null;
+  const [name, setName] = useState(editing?.name ?? account?.name ?? "");
+  const [email, setEmail] = useState(account?.email ?? "");
+  const [limit, setLimit] = useState(editing?.daily_limit ?? 40);
   const save = useMutation({
     mutationFn: () =>
       editing
         ? mail.changeMailbox(editing.id, {
-            name: form.name.trim(),
-            daily_limit: form.daily_limit,
+            name: name.trim(),
+            daily_limit: limit,
           })
-        : mail.addMailbox({ ...form, name: form.name.trim() }),
+        : mail.addMailbox({
+            name: name.trim(),
+            provider: account!.provider,
+            email: email.trim(),
+            daily_limit: limit,
+          }),
     onSuccess: (box) => {
       void client.invalidateQueries({ queryKey: MAIL_KEY });
       toast.success(
         editing ? `${box.email} saved` : `${box.email} registered`,
         editing
           ? undefined
-          : {
-              description: `Next, open ${box.provider === "gmail" ? "Gmail" : "Outlook"} as ${box.email} in this browser and send a test.`,
-            },
+          : { description: "Send it a test to make sure it can send." },
       );
       onDone();
     },
   });
+  const asksEmail = account !== null && account.email === null;
   const ready =
-    form.name.trim().length > 0 &&
-    (editing !== null || form.email.includes("@"));
+    name.trim().length > 0 && (!asksEmail || /^\S+@\S+\.\S+$/.test(email));
 
   return (
     <form
-      className="space-y-3"
+      className="space-y-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) save.mutate();
       }}
     >
-      <p className="text-[13px] font-semibold">
-        {editing ? `Edit ${editing.email}` : "Register an email account"}
-      </p>
       {save.error && <ErrorAlert>{(save.error as Error).message}</ErrorAlert>}
       <div
         className={cn(
-          "grid gap-3",
-          editing
-            ? "sm:grid-cols-[minmax(0,1fr)_10rem]"
-            : "sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_10rem]",
+          "grid items-end gap-2",
+          asksEmail
+            ? "sm:grid-cols-[minmax(0,16rem)_minmax(0,18rem)_6rem_auto]"
+            : "sm:grid-cols-[minmax(0,20rem)_6rem_auto]",
         )}
       >
-        <FormField
-          label="Sender's name"
-          hint="Emails from this account are signed with it"
-        >
+        <FormField label="Sender's name">
           {(control) => (
             <Input
               {...control}
-              value={form.name}
+              value={name}
               maxLength={120}
-              onChange={(e) => set("name", e.target.value)}
+              onChange={(e) => setName(e.target.value)}
               placeholder="Jane Smith"
+              title="Emails from this account are signed with it"
               autoFocus
             />
           )}
         </FormField>
-        {!editing && (
-          <>
-            <FormField label="Email address">
-              {(control) => (
-                <Input
-                  {...control}
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => {
-                    const email = e.target.value;
-                    const guess = providerFor(email);
-                    setForm((f) => ({
-                      ...f,
-                      email,
-                      provider: guess ?? f.provider,
-                    }));
-                  }}
-                  placeholder="you@company.com"
-                />
-              )}
-            </FormField>
-            <FormField label="Webmail">
-              {(control) => (
-                <Select
-                  value={form.provider}
-                  onValueChange={(v) => set("provider", v as Provider)}
-                >
-                  <SelectTrigger {...control} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {WEBMAIL.map((w) => (
-                      <SelectItem key={w.id} value={w.id}>
-                        {w.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </FormField>
-          </>
+        {asksEmail && (
+          <FormField label="Its address">
+            {(control) => (
+              <Input
+                {...control}
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+                title="The account this tab is signed in to: its page doesn't say"
+              />
+            )}
+          </FormField>
         )}
-        <FormField label="Daily limit">
+        <FormField label="Per day">
           {(control) => (
             <Input
               {...control}
               type="number"
               min={1}
               max={500}
-              value={form.daily_limit}
+              value={limit}
+              title="The most emails it sends in any 24 hours"
               onChange={(e) =>
-                set(
-                  "daily_limit",
+                setLimit(
                   Math.min(500, Math.max(1, Number(e.target.value) || 40)),
                 )
               }
             />
           )}
         </FormField>
-      </div>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" onClick={onDone}>
-          Cancel
-        </Button>
-        <Button
-          type="submit"
-          variant="brand"
-          disabled={!ready || save.isPending}
-        >
-          {save.isPending && <Spinner />}
-          {editing ? "Save" : "Register"}
-        </Button>
+        <div className="flex gap-1.5">
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="brand"
+            disabled={!ready || save.isPending}
+          >
+            {save.isPending && <Spinner />}
+            {editing ? "Save" : "Register"}
+          </Button>
+        </div>
       </div>
     </form>
   );

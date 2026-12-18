@@ -24,13 +24,13 @@ import { useJobRead } from "@/components/freelancing/job-actions";
 import { ClientButton, ClientSection, useClientLookup } from "@/components/freelancing/job-client";
 import { JobDetailBody } from "@/components/freelancing/job-detail";
 import { FocusButton } from "@/components/freelancing/job-list";
+import { JobWriter } from "@/components/freelancing/job-writer";
 import {
   PickedCount,
   PortfolioButton,
   PortfolioList,
   usePortfolioSearch,
 } from "@/components/freelancing/job-portfolio";
-import { NewProposalDialog } from "@/components/freelancing/new-proposal-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -234,8 +234,9 @@ export function JobPanel({
   const queryClient = useQueryClient();
   const docked = useDocked();
   const { width, max, save } = usePanelWidth();
-  // Which form the draft dialog is open on, if it is.
-  const [drafting, setDrafting] = useState<ProposalKind | null>(null);
+  // Which form the writer shows: the proposal, or an email to the client.
+  const [kind, setKind] = useState<ProposalKind>("proposal");
+  const writer = useRef<HTMLElement>(null);
   // The posting whose related portfolio is open; walking to another closes it.
   const [portfolioFor, setPortfolioFor] = useState<string | null>(null);
   // The posting whose client is open; walking to another closes it.
@@ -299,6 +300,17 @@ export function JobPanel({
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, []);
+
+  /** To the writer, on `next`; into its first box when nothing is written yet. */
+  const draft = (next: ProposalKind) => {
+    setKind(next);
+    requestAnimationFrame(() => {
+      const el = writer.current;
+      if (!el) return;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el.querySelector<HTMLElement>("[data-writer-start]:not(:disabled)")?.focus({ preventScroll: true });
+    });
+  };
 
   const terms = job
     ? ([
@@ -425,12 +437,12 @@ export function JobPanel({
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <FocusButton job={job} variant="pill" onChange={(next) => patchJob(queryClient, next.id, next)} />
-                <Button variant="brand" onClick={() => setDrafting("proposal")}>
+                <Button variant="brand" onClick={() => draft("proposal")}>
                   <FileSignature />
                   Draft proposal
                   <PickedCount count={picked.length} className="bg-brand-foreground/20" />
                 </Button>
-                <Button variant="outline" onClick={() => setDrafting("email")}>
+                <Button variant="outline" onClick={() => draft("email")}>
                   <Mail />
                   Draft email
                   <PickedCount count={picked.length} className="bg-muted text-foreground" />
@@ -464,19 +476,20 @@ export function JobPanel({
                 />
               )}
               {clientFor === jobId && <ClientSection job={job} lookup={client} />}
-              <JobDetailBody job={job} onDraft={() => setDrafting("proposal")} />
+              <JobWriter
+                ref={writer}
+                job={job}
+                kind={kind}
+                onKind={setKind}
+                references={picked}
+                onClearReferences={() => setPicks(null)}
+              >
+                {(parts) => <JobDetailBody job={job} {...parts} />}
+              </JobWriter>
             </div>
           </>
         )}
       </div>
-
-      <NewProposalDialog
-        open={drafting !== null}
-        jobId={jobId}
-        kind={drafting ?? undefined}
-        references={picked}
-        onClose={() => setDrafting(null)}
-      />
     </aside>
   );
 }

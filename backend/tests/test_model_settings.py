@@ -139,7 +139,7 @@ def test_gpt_6_1_sol_gets_reasoning_effort_and_no_temperature():
 
 async def test_a_streamed_turn_records_its_cost():
     """The worker streams every turn; a streamed turn used to cost $0."""
-    from app.llm.catalog import spec_for
+    from app.llm.catalog import cost_micros, spec_for
     from app.llm.provider import LLMEvent
     from app.remote.orchestration.resume_pipeline import ResumePipeline
 
@@ -150,10 +150,12 @@ async def test_a_streamed_turn_records_its_cost():
 
         async def stream(self, req):
             yield LLMEvent("text_delta", {"text": "{}"})
-            yield LLMEvent(
-                "usage",
-                {"input_tokens": 100_000, "output_tokens": 50_000, "cache_read_tokens": 1_000_000},
-            )
+            usage = {
+                "input_tokens": 100_000, "output_tokens": 50_000,
+                "cache_read_tokens": 1_000_000, "web_search_requests": 4,
+            }
+            # As the adapters do: each request priced where it was made.
+            yield LLMEvent("usage", usage | {"cost_usd_micros": cost_micros(self.spec, usage)})
             yield LLMEvent("done", {"stop_reason": "end_turn"})
 
     async def ignore(event):
@@ -162,6 +164,7 @@ async def test_a_streamed_turn_records_its_cost():
     pipeline = ResumePipeline(Streaming())
     pipeline.on_event = ignore
     resp = await pipeline._call("draft", [{"role": "user", "content": "hi"}])
-    # 100K x $2 + 50K x $10 + 1M x $0.20 = $0.20 + $0.50 + $0.20
-    assert resp.cost_usd_micros == 900_000
-    assert pipeline.calls[-1]["cost_usd_micros"] == 900_000
+    # 100K x $2 + 50K x $10 + 1M x $0.10 + 4 searches x $0.01 = $0.20 + $0.50 + $0.10 + $0.04
+    assert resp.cost_usd_micros == 840_000
+    assert pipeline.calls[-1]["cost_usd_micros"] == 840_000
+    assert pipeline.calls[-1]["web_search_requests"] == 4

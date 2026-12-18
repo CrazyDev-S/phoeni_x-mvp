@@ -481,3 +481,60 @@
   background: color-mix(in oklab, var(--foreground) 38%, transparent);
   background-clip: content-box;
 }
+
+/* Data series: one categorical palette, the same under every app palette, validated for
+   colour-blind separation on white and on each palette's dark card. Slots go in this order
+   (never cycled); "other" and "none" (not categorised yet) are neutral grey on purpose. */
+:root {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --series-other: #9a9a9a;
+  --series-none: #c4c4c4;
+}
+.dark {
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --series-other: #7a7a7a;
+  --series-none: #575757;
+}
+
+/* A chart's lines draw in from the left when its data arrives (each path has pathLength=1).
+   backwards: hidden only while it waits; nothing lingers once it is drawn. */
+@keyframes viz-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.viz-draw {
+  stroke-dasharray: 1;
+  animation: viz-draw 700ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+/* Its columns rise from the baseline, day by day. */
+@keyframes viz-rise {
+  from {
+    transform: scaleY(0);
+  }
+}
+.viz-rise {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: viz-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .viz-draw,
+  .viz-rise {
+    animation: none;
+  }
+}

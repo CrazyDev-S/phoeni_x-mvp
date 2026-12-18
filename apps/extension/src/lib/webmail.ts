@@ -78,6 +78,10 @@ export function accountOf(title: string | undefined): string | null {
 /**
  * Injected with `executeScript`, so it is self-contained: nothing from module scope.
  *
+ * Each step waits only for what the page shows it needs (the message open, the
+ * address taken, the file uploaded, Send ready), never for a set time: an
+ * email is written and sent in a few seconds.
+ *
  * It waits through the extension's background (`mail:sleep`), not the page's
  * timers: Chrome lets a timer in a tab out of sight fire only once a minute,
  * and the webmail tab usually is out of sight.
@@ -87,8 +91,6 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
     chrome.runtime
       .sendMessage({ type: "mail:sleep", ms })
       .catch(() => new Promise((resolve) => setTimeout(resolve, ms)));
-  // A person's beat between one step and the next.
-  const beat = () => sleep(400 + Math.random() * 700);
   const shown = (el: Element | null | undefined): el is HTMLElement =>
     !!el && el.getClientRects().length > 0;
   const until = async <T>(
@@ -99,7 +101,7 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
     while (Date.now() < end) {
       const found = find();
       if (found) return found;
-      await sleep(250);
+      await sleep(100);
     }
     return null;
   };
@@ -218,44 +220,81 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
       .filter((b) => b.rank > 0)
       .sort((a, b) => b.rank - a.rank)[0]?.el ?? null;
   const box = editor;
+  const before = (el: Element, mark: Element) =>
+    !el.contains(mark) &&
+    Boolean(
+      el.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  // A line a person types in: a text box, or an editable line that isn't the body.
+  const typable = (el: HTMLElement) =>
+    !box.contains(el) &&
+    (el instanceof HTMLInputElement
+      ? ["text", "email", "search"].includes(el.type)
+      : el.isContentEditable);
+  // The subject line: Gmail's names itself; elsewhere it is the last text box above the body.
+  const subjectIn = (within: HTMLElement) =>
+    within.querySelector<HTMLInputElement>('input[name="subjectbox"]') ??
+    [...within.querySelectorAll<HTMLInputElement>("input")]
+      .filter((el) => shown(el) && typable(el) && before(el, box))
+      .pop() ??
+    null;
+  // The new message's own window: the smallest box round its body holding a subject
+  // line and a Send button. Not merely any input: the window keeps hidden ones
+  // (Gmail's draft and compose ids) by the body, well inside the To and Subject lines.
   const root = await until(() => {
     for (
       let el = box.parentElement;
       el && el !== document.body;
       el = el.parentElement
     ) {
-      if (el.querySelector("input") && sendButton(el)) return el;
+      if (subjectIn(el) && sendButton(el)) return el;
     }
     return null;
   }, 10_000);
   if (!root)
-    return held(`Couldn't find the new message's Send button in ${name}.`);
+    return held(
+      `Couldn't find the new message's Subject line and Send button in ${name}.`,
+    );
+  const subject = subjectIn(root)!;
 
-  // 2. Who it's to and the subject: the fields above the body, To first, the subject last.
-  const fields = [
-    ...root.querySelectorAll<HTMLElement>('input, [contenteditable="true"]'),
-  ].filter(
-    (el) =>
-      shown(el) &&
-      !el.contains(box) &&
-      !box.contains(el) &&
-      (!(el instanceof HTMLInputElement) ||
-        ["text", "email", "search"].includes(el.type)) &&
-      el.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
-  );
-  const subject =
-    root.querySelector<HTMLInputElement>('input[name="subjectbox"]') ??
-    [...fields]
-      .reverse()
-      .find((el): el is HTMLInputElement => el instanceof HTMLInputElement) ??
+  // 2. Who it's to: Gmail's own To line, else the first line above the subject.
+  const toLine = () =>
+    (job.provider === "gmail"
+      ? root.querySelector<HTMLElement>(
+          'div[name="to"] input, textarea[name="to"]',
+        )
+      : null) ??
+    [
+      ...root.querySelectorAll<HTMLElement>('input, [contenteditable="true"]'),
+    ].find(
+      (el) => el !== subject && shown(el) && typable(el) && before(el, subject),
+    ) ??
     null;
-  const recipient = fields.find((el) => el !== subject) ?? null;
-  if (!recipient || !subject)
-    return held(`Couldn't find the To and Subject fields in ${name}.`);
+  let recipient = toLine();
+  if (!shown(recipient)) {
+    // Folded away (Gmail shows only "Recipients" once the line loses focus): opened
+    // as a person would, by clicking the row just above the subject.
+    const row = [...root.querySelectorAll<HTMLElement>("[tabindex]")]
+      .filter(
+        (el) =>
+          el.tabIndex >= 0 &&
+          shown(el) &&
+          before(el, subject) &&
+          !el.matches('button, a, input, [role="button"]'),
+      )
+      .pop();
+    if (row) {
+      press(row);
+      row.focus();
+    }
+    recipient = await until(() => {
+      const line = toLine();
+      return shown(line) ? line : null;
+    }, 3_000);
+  }
+  if (!recipient) return held(`Couldn't find the To line in ${name}.`);
 
-  await beat();
   type(recipient, job.to);
-  await beat();
   // Leaving the field makes the address a recipient, as moving on to the subject does for a person.
   subject.focus();
   if (
@@ -274,7 +313,6 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
     return held(`Couldn't write the subject in ${name}.`);
 
   // 3. The words, typed where the person would: above any signature already there.
-  await beat();
   const signed = flat(box.innerText).length > 0;
   box.focus();
   const start = document.createRange();
@@ -295,7 +333,6 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
 
   // 4. The file: the message's own file box, else dropped on it; given time to upload.
   if (job.file) {
-    await beat();
     const bytes = Uint8Array.from(atob(job.file.base64), (c) =>
       c.charCodeAt(0),
     );
@@ -338,9 +375,16 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
     );
   }
 
-  // 5. Send: its Send button, or Ctrl+Enter where the button can't be told apart (another language).
-  await sleep(800 + Math.random() * 900);
-  const send = sendButton(root);
+  // 5. Send: its Send button once the page lets it be pressed, or Ctrl+Enter where
+  // the button can't be told apart (another language).
+  const enabled = (el: HTMLElement | null) =>
+    el &&
+    el.getAttribute("aria-disabled") !== "true" &&
+    !(el as HTMLButtonElement).disabled
+      ? el
+      : null;
+  const send =
+    (await until(() => enabled(sendButton(root)), 3_000)) ?? sendButton(root);
   const shortcut = () => {
     box.focus();
     const mac = /mac/i.test(navigator.platform);
@@ -396,74 +440,129 @@ export async function sendInPage(job: PageJob): Promise<Sent> {
   );
 }
 
-/** How a webmail page stands for a mailbox, as `probeInPage` reads it. */
-export interface Probe {
-  state: "ready" | "other-account" | "signed-out" | "changed";
+/** The account a webmail tab is signed in to, as `readInPage` reads its page. */
+export interface PageAccount {
+  /** Null when the page doesn't say (Outlook may not). */
+  email: string | null;
+  /** The person's name on the account: the sender's name to start from. */
+  name: string;
+  state: "ready" | "signed-out" | "changed";
   detail: string;
 }
 
 /**
  * Injected with `executeScript`, so it is self-contained. It only looks, and
- * clicks nothing: is the page signed in, as the mailbox, with the button for a
- * new message where sending looks for it?
+ * clicks nothing: which account is the page signed in to, under what name, and
+ * is the button for a new message where sending looks for it?
+ *
+ * A webmail app draws itself for seconds after its tab says it has loaded, so
+ * the page is watched until it shows one way or the other (a New mail button,
+ * or Sign in), and only a page that shows neither by then counts as changed.
+ * It waits through the extension's background, as `sendInPage` does: a tab out
+ * of sight has its own timers slowed.
  */
-export function probeInPage(job: {
+export async function readInPage(job: {
   provider: Provider;
   name: string;
-  from: string;
-}): Probe {
+}): Promise<PageAccount> {
+  const sleep = (ms: number) =>
+    chrome.runtime
+      .sendMessage({ type: "mail:sleep", ms })
+      .catch(() => new Promise((resolve) => setTimeout(resolve, ms)));
   const shown = (el: Element | null | undefined): el is HTMLElement =>
     !!el && el.getClientRects().length > 0;
-  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const flat = (text: string | null | undefined) =>
+    (text ?? "").replace(/\s+/g, " ").trim();
   const said = (el: Element) =>
     flat(
       `${el.getAttribute("aria-label") ?? ""} ${el.getAttribute("data-tooltip") ?? ""} ${el.getAttribute("title") ?? ""}`,
     );
-  const buttons = [
-    ...document.querySelectorAll<HTMLElement>('[role="button"], button, a'),
-  ].filter(shown);
-  const from = job.from.toLowerCase();
-  const compose =
-    (job.provider === "gmail" && shown(document.querySelector('[gh="cm"]'))) ||
-    buttons.some((el) =>
-      /^(compose|new (mail|email|message))\b/i.test(
-        said(el) || flat(el.innerText),
-      ),
-    );
-  if (!compose) {
-    const signIn = buttons.some((el) =>
-      /^sign in\b/i.test(flat(el.innerText) || said(el)),
-    );
-    return signIn
-      ? {
-          state: "signed-out",
-          detail: `${job.name} is open but signed out. Sign in as ${job.from}.`,
-        }
-      : {
-          state: "changed",
-          detail: `${job.name} is open, but its New mail button isn't where PhoeniX looks. It may still be loading, or its page changed.`,
-        };
-  }
-  const named =
-    document.title.toLowerCase().includes(from) ||
-    [...document.querySelectorAll("[aria-label]")].some((el) =>
-      (el.getAttribute("aria-label") ?? "").toLowerCase().includes(from),
-    );
-  if (named)
-    return {
-      state: "ready",
-      detail: `Signed in as ${job.from}, ready to send.`,
-    };
-  if (job.provider === "gmail") {
-    const account = /[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(document.title)?.[0];
-    return {
-      state: "other-account",
-      detail: `This Gmail tab is signed in to ${account ?? "another account"}. Open Gmail as ${job.from}.`,
-    };
-  }
-  // Outlook's page may name its account nowhere PhoeniX can read.
-  return {
-    state: "ready",
-    detail: `${job.name} is open and signed in. Its page doesn't say which account, so check it is ${job.from}.`,
+  const ADDRESS = /[\w.+-]+@[\w-]+(\.[\w-]+)+/;
+  const address = (text: string | null | undefined) =>
+    ADDRESS.exec(text ?? "")?.[0].toLowerCase() ?? null;
+  // Only a whole label that is an address: a folder pane's account, never a sender in a list.
+  const only = (text: string | null | undefined) => {
+    const found = flat(text);
+    return ADDRESS.exec(found)?.[0] === found ? found.toLowerCase() : null;
   };
+  // Whether the page can write a new message, says it is signed out, or neither yet.
+  const looks = (): "ready" | "signed-out" | null => {
+    const buttons = [
+      ...document.querySelectorAll<HTMLElement>('[role="button"], button, a'),
+    ].filter(shown);
+    const compose =
+      (job.provider === "gmail" &&
+        shown(document.querySelector('[gh="cm"]'))) ||
+      buttons.some((el) =>
+        /^(compose|new (mail|email|message))\b/i.test(
+          said(el) || flat(el.innerText),
+        ),
+      );
+    if (compose) return "ready";
+    return buttons.some((el) =>
+      /^sign in\b/i.test(flat(el.innerText) || said(el)),
+    )
+      ? "signed-out"
+      : null;
+  };
+  const DETAIL: Record<PageAccount["state"], string> = {
+    ready: "Signed in and able to write.",
+    "signed-out": `${job.name} is open but signed out.`,
+    changed: `${job.name} is open, but its New mail button isn't where PhoeniX looks. Its page may have changed.`,
+  };
+
+  // Only a page still drawing itself is waited for: up to 15 s from its start,
+  // so a tab open a while (an Outlook calendar, say) is read once and never holds the others up.
+  let seen = looks();
+  for (
+    const end = Date.now() + Math.max(0, 15_000 - performance.now());
+    !seen && Date.now() < end;
+  ) {
+    await sleep(500);
+    seen = looks();
+  }
+  const state: PageAccount["state"] = seen ?? "changed";
+
+  // Read once the page has drawn itself: its account button comes with the rest.
+  let email: string | null;
+  let name: string;
+  if (job.provider === "gmail") {
+    // The title: "Inbox (3) - me@gmail.com - Gmail". The account button: "Google Account: Jane Smith (me@gmail.com)".
+    const label =
+      document
+        .querySelector('a[href*="accounts.google.com/SignOutOptions"]')
+        ?.getAttribute("aria-label") ?? "";
+    email = address(document.title) ?? address(label);
+    const before = flat(label.split("(")[0]);
+    name = /[:：]/.test(before)
+      ? flat(before.split(/[:：]/).slice(1).join(":"))
+      : "";
+  } else {
+    // The account manager names the person; its card, once drawn, and the folder pane's root, the address.
+    const me = document.querySelector(
+      "#O365_MainLink_Me, #mectrl_main_trigger",
+    );
+    email =
+      only(
+        document.querySelector("#mectrl_currentAccount_secondary")?.textContent,
+      ) ??
+      [...document.querySelectorAll('[role="treeitem"]')]
+        .map(
+          (el) =>
+            only(el.getAttribute("title")) ??
+            only(el.getAttribute("aria-label")),
+        )
+        .find(Boolean) ??
+      null;
+    name =
+      flat(
+        document.querySelector("#mectrl_currentAccount_primary")?.textContent,
+      ) ||
+      flat(me?.getAttribute("aria-label")).replace(
+        /^account manager for\s*/i,
+        "",
+      );
+  }
+
+  return { email, name, state, detail: DETAIL[state] };
 }

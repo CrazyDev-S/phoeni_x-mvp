@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.models.enums import OutboxStatus
 
@@ -27,6 +27,33 @@ class MailboxPatch(BaseModel):
     daily_limit: int | None = Field(default=None, ge=1, le=500)
 
 
+# How a webmail account stands in a browser's tab, as the extension reads it: able to write
+# a new message (ready), a tab the browser rested to save memory (asleep), signed out, or a
+# page PhoeniX can't read (changed).
+AccountState = Literal["ready", "asleep", "signed-out", "changed"]
+
+# How a registered mailbox stands: its best tab in any browser; "no-tab" when no browser has
+# it open, "offline" when no browser with the extension has said anything lately.
+SeenState = Literal["ready", "asleep", "signed-out", "changed", "no-tab", "offline"]
+
+
+class MailboxSeen(BaseModel):
+    state: SeenState
+    detail: str
+    # The browser it was read in ("Chrome on Windows"); empty when it is open in none.
+    where: str
+    at: datetime
+
+
+class MailboxTest(BaseModel):
+    # asked: waiting for a browser that has the mailbox open; sending: that browser is on it.
+    state: Literal["asked", "sending", "done"]
+    at: datetime
+    where: str = ""
+    sent: bool = False
+    problem: str = ""
+
+
 class MailboxOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -41,12 +68,85 @@ class MailboxOut(BaseModel):
     problem: str
     last_sent_at: datetime | None
     sent_today: int = 0
+    # Its best tab in any of the user's browsers; None until a browser with the extension has said.
+    seen: MailboxSeen | None = None
+    test: MailboxTest | None = None
 
 
 class MailboxTested(BaseModel):
-    # What the extension saw sending the mailbox a test email to itself.
-    sent: bool
+    # What the extension saw sending the mailbox a test email to itself, as an outbox email reports.
+    outcome: Literal["sent", "mailbox", "waiting", "temporary", "failed"]
     problem: str = Field(default="", max_length=500)
+
+
+# --- each browser's webmail accounts, and the tests it takes --------------------------
+
+
+class BrowserIn(BaseModel):
+    # The extension's own id for its browser, kept in that browser.
+    key: str = Field(min_length=8, max_length=64)
+    label: str = Field(default="", max_length=80)
+
+
+class AccountIn(BaseModel):
+    """A webmail account open in a tab of the browser, as the extension read the page."""
+
+    provider: Provider
+    # The account the tab is signed in to; None when its page doesn't say (Outlook may not).
+    email: str | None = Field(default=None, max_length=320)
+    # The account's own name, as its page shows it: the sender's name to start from.
+    name: str = Field(default="", max_length=120)
+    state: AccountState
+    detail: str = Field(default="", max_length=500)
+
+    @field_validator("email")
+    @classmethod
+    def _address(cls, value: str | None) -> str | None:
+        value = (value or "").strip().lower()
+        return value if "@" in value else None
+
+
+class SyncIn(BaseModel):
+    browser: BrowserIn
+    accounts: list[AccountIn] = Field(default_factory=list, max_length=50)
+
+
+class MailboxRef(BaseModel):
+    id: uuid.UUID
+    provider: Provider
+    email: str
+
+
+class SyncOut(BaseModel):
+    # Tests this browser takes now: each mailbox is open and ready here.
+    tests: list[MailboxRef]
+    # An email waits on a mailbox that is ready here.
+    send: bool
+    # Minutes until this browser checks again on its own; 0: only when asked.
+    every_minutes: int
+
+
+# How often each browser checks which accounts are open: 1, 10 or 30 minutes, or 0 for never
+# on its own (only Check now, a webmail tab opening, or an email to send).
+CheckEvery = Literal[0, 1, 10, 30]
+
+
+class Schedule(BaseModel):
+    every_minutes: CheckEvery
+
+
+class OpenAccount(BaseModel):
+    """A webmail account open in one of the user's browsers and not registered yet."""
+
+    provider: Provider
+    # None when its page doesn't say which account it is: the user types it to register.
+    email: str | None
+    name: str
+    state: AccountState
+    detail: str
+    # The browser it is open in: "Chrome on Windows".
+    where: str
+    at: datetime
 
 
 # --- the outbox, as the extension sends it ------------------------------------------

@@ -18,7 +18,9 @@
  * (`lib/upwork-profile`) opens one tab and reads a few pages, well inside it.
  * The desktop app's line (`lib/desktop-link`) is one idle local socket.
  * Email (`lib/mail`) sends one email at a time in the person's own webmail tab;
- * the page waits through the worker (`mail:sleep`), which keeps it awake.
+ * the page waits through the worker (`mail:sleep`), which keeps it awake. Its
+ * live line to the server (`lib/mail-line`) is one idle socket that says
+ * "look" the moment a test or an email waits for this browser.
  */
 import { API_BASE_KEY, NEXT_CALL_KEY, TOKEN_KEY, UPWORK_CONTENT_SCRIPT } from "@/lib/constants";
 import { installApiRelay } from "@/lib/api-relay";
@@ -27,11 +29,13 @@ import { handleCapture, type CaptureMessage } from "@/lib/upwork-capture";
 import { installPortalBridge } from "@/lib/portal-bridge";
 import { installWatch } from "@/lib/upwork-watch";
 import { installMail } from "@/lib/mail";
+import { installMailLine } from "@/lib/mail-line";
 
 export default defineBackground(() => {
   const ALARM = "next-call";
   installWatch();
   installMail();
+  installMailLine();
   installApiRelay();
   installPortalBridge();
   installDesktopLink();

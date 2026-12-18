@@ -126,6 +126,28 @@ class FreelanceJob(PrimaryKey, Timestamps, Base):
     client_identity: Mapped[dict | None] = mapped_column(JSONB)
 
 
+class FreelanceJobScreen(Base):
+    """Whether a posting is an IT role, judged once by AI when it is first captured.
+
+    Only IT roles enter the shared list; the rest never get a ``freelance_jobs``
+    row, and this verdict is all that is kept of them, so a posting is never
+    judged (nor paid for) twice. A verdict from a search tile is judged once
+    more when the posting's own page is first seen. See ``freelancing.screen``.
+    """
+
+    __tablename__ = "freelance_job_screens"
+
+    upwork_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    it_role: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    # The Upwork category the posting is listed under, or the one it belongs in.
+    category: Mapped[str | None] = mapped_column(Text)
+    # Judged from the posting's own page (full description, Upwork's category), not a tile.
+    from_page: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    judged_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("now()"), nullable=False
+    )
+
+
 class FreelanceJobMark(Timestamps, Base):
     """What one user has done with a shared posting: read it, focused (starred) or hidden it.
 

@@ -280,6 +280,16 @@ UPGRADES = (
     "ALTER TABLE outbox_emails ADD COLUMN IF NOT EXISTS proposal_id uuid "
     "REFERENCES proposals(id) ON DELETE SET NULL",
     "CREATE INDEX IF NOT EXISTS ix_outbox_emails_proposal_id ON outbox_emails (proposal_id)",
+    # 2026-12: a test email waits on the server for the browser that has the mailbox open
+    # (test). How a mailbox stands comes from what each browser has open (mail_browsers, from
+    # the models), no longer from a reading kept on the mailbox (seen).
+    "ALTER TABLE mailboxes ADD COLUMN IF NOT EXISTS test jsonb",
+    "ALTER TABLE mailboxes DROP COLUMN IF EXISTS seen",
+    # 2026-12: the user chooses how often their browsers check which accounts are open.
+    "ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS mail_check_minutes smallint NOT NULL DEFAULT 10",
+    # 2026-12: a call's web searches are billed on their own, and its cost counts them.
+    "ALTER TABLE llm_calls ADD COLUMN IF NOT EXISTS web_search_requests integer "
+    "NOT NULL DEFAULT 0",
 )
 
 

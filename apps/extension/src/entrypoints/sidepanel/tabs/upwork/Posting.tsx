@@ -1,4 +1,4 @@
-import { Check, ExternalLink, PauseCircle, Radio } from "lucide-react";
+import { Ban, Check, ExternalLink, PauseCircle, Radio } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 import { Card, CardContent } from "@/components/ui/card";
@@ -35,6 +35,7 @@ type Lookup =
   | { state: "loading" }
   | { state: "found"; job: PostingDetail }
   | { state: "missing" }
+  | { state: "not_it"; message: string }
   | { state: "error"; message: string };
 
 // Who is viewing changes as teammates come and go; watches heartbeat every ~2 min.
@@ -59,6 +60,7 @@ function usePosting(key: string, reportedAt: string | undefined): Lookup {
       const job = await api<PostingDetail>(`/api/v1/freelancing/jobs/upwork/${encodeURIComponent(key)}`);
       setLookup({ state: "found", job });
     } catch (e) {
+      if (e instanceof ApiError && e.code === "NOT_IT_ROLE") return setLookup({ state: "not_it", message: e.message });
       if (e instanceof ApiError && e.status === 404) return setLookup({ state: "missing" });
       // A blip while it is showing keeps what it showed.
       setLookup((was) =>
@@ -114,6 +116,11 @@ export function PostingView({
             <Facts job={lookup.job} portalUrl={portalUrl} />
           ) : lookup.state === "missing" ? (
             <NotListed paused={paused} onApplyPage={isApplyPage(url)} />
+          ) : lookup.state === "not_it" ? (
+            <p className="text-warning flex items-start gap-2 text-xs leading-relaxed font-medium">
+              <Ban className="mt-px size-3.5 shrink-0" />
+              {lookup.message}
+            </p>
           ) : (
             <ErrorNote>{lookup.message}</ErrorNote>
           )}

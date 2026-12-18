@@ -17,16 +17,17 @@ import {
 import Link from "next/link";
 import { useRef, useState } from "react";
 
+import { terms, useJobWriter } from "@/components/freelancing/use-job-writer";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import type { PortfolioLink } from "@/lib/freelancing";
+import type { PortfolioLink, ProposalKind } from "@/lib/freelancing";
 import { versionLabel } from "@/lib/proposal-writer";
 import { proposalPath } from "@/lib/routes";
+import { copyText } from "@/lib/clipboard";
 import { copyStyled } from "@/lib/text-styles";
 import { cn } from "@/lib/utils";
 
 import { ToolRow } from "./side-parts";
-import { terms, useJobWriter } from "./use-job-writer";
 
 const PROMPT = {
   proposal: {
@@ -44,22 +45,38 @@ const PROMPT = {
  * Upwork's form (open in the next tab) or a mail app, revisions by
  * instruction, and the portfolio links picked above cited.
  */
-export function WriterTool({
-  jobId,
-  references,
-  onClearReferences,
-  open,
-  onOpen,
-}: {
+export function WriterTool(props: {
   jobId: string;
   references: PortfolioLink[];
   onClearReferences: () => void;
   open: boolean;
   onOpen: (open: boolean) => void;
 }) {
-  const w = useJobWriter(jobId, references);
+  const [kind, setKind] = useState<ProposalKind>("proposal");
+  // One posting in one form per writer: a run is followed only where it belongs.
+  return <KindWriter key={`${props.jobId}:${kind}`} {...props} kind={kind} onKind={setKind} />;
+}
+
+function KindWriter({
+  jobId,
+  kind,
+  onKind,
+  references,
+  onClearReferences,
+  open,
+  onOpen,
+}: {
+  jobId: string;
+  kind: ProposalKind;
+  onKind: (kind: ProposalKind) => void;
+  references: PortfolioLink[];
+  onClearReferences: () => void;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}) {
+  const w = useJobWriter(jobId, kind, references);
   const box = useRef<HTMLTextAreaElement>(null);
-  const email = w.kind === "email";
+  const email = kind === "email";
   const busy = Boolean(w.run);
 
   /** A question the writer asked, into the instruction to answer. */
@@ -87,20 +104,19 @@ export function WriterTool({
     >
       <div className="flex items-center gap-2">
         <div role="group" aria-label="What to write" className="bg-muted flex rounded-md p-0.5">
-          {(["proposal", "email"] as const).map((kind) => (
+          {(["proposal", "email"] as const).map((form) => (
             <button
-              key={kind}
+              key={form}
               type="button"
-              aria-pressed={w.kind === kind}
-              disabled={busy}
-              onClick={() => w.setKind(kind)}
+              aria-pressed={kind === form}
+              onClick={() => onKind(form)}
               className={cn(
                 "flex h-6 items-center gap-1.5 rounded px-2 text-xs font-medium transition-all",
-                w.kind === kind ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                kind === form ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {kind === "email" ? <Mail className="size-3.5" /> : <FileSignature className="size-3.5" />}
-              {kind === "email" ? "Email" : "Proposal"}
+              {form === "email" ? <Mail className="size-3.5" /> : <FileSignature className="size-3.5" />}
+              {form === "email" ? "Email" : "Proposal"}
             </button>
           ))}
         </div>
@@ -193,7 +209,7 @@ export function WriterTool({
               }}
               disabled={busy}
               aria-label={w.letter ? "What to change" : "What to lead with"}
-              placeholder={w.letter ? PROMPT[w.kind].revise : PROMPT[w.kind].first}
+              placeholder={w.letter ? PROMPT[kind].revise : PROMPT[kind].first}
               className="min-h-14 text-xs"
             />
             {references.length > 0 && !busy && (
@@ -265,11 +281,11 @@ function Piece({
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await (rich ? copyStyled(text) : navigator.clipboard.writeText(text));
+      await (rich ? copyStyled(text) : copyText(text));
       setCopied(true);
       setTimeout(() => setCopied(false), 1200);
     } catch {
-      // The window lost focus; the next click copies.
+      // The browser refused both ways of copying; the text stays selectable in the box.
     }
   };
   return (

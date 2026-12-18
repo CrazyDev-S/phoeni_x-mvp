@@ -79,6 +79,10 @@ export default defineContentScript({
       if (reply.ok) {
         state = reply.state;
         show({ kind: "watching", state });
+      } else if (reply.notIt) {
+        // Kept out of the shared list: nothing to watch, so the card only says why.
+        state = null;
+        show({ kind: "not_it", category: reply.notIt.category });
       } else {
         show(
           state
@@ -150,6 +154,7 @@ export default defineContentScript({
 
     function plan(reply: WatchReply) {
       clearTimeout(timer);
+      if (!reply.ok && reply.notIt) return; // the verdict stands; reading again changes nothing
       const [read, wait]: [ReadMode, number] = !state
         ? [
             "page",
